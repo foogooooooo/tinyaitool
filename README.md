@@ -17,7 +17,9 @@
   - **鼠标右键服务菜单（`NSServices`）**：选中文本或图片后右键 →「服务」→「用 TinyAITool 提问」或「用 TinyAITool 翻译」。
   - **状态栏图标**：左键开关浮窗，右键快捷菜单。
 - **指令驱动提问**：内置「翻译一下」「解释一下」「这是什么」「总结要点」「查最新动态」快捷指令胶囊（支持 `⌘1`–`⌘5` 秒发与自定义），支持自由输入提问与多轮追问。
-- **自备 API & 联网搜索**：纯端侧直连，配置存于本机 `~/Library/Application Support/TinyAITool/config.json`（`0600` 权限）。支持 **Gemini 原生接口**（含多模态看图与 Google Search 联网）与 **OpenAI 兼容接口**（可自定义 Base URL 与模型）。
+- **自备 API & Vertex AI 直连**：纯端侧直连，配置存于本机 `~/Library/Application Support/TinyAITool/config.json`（`0600` 权限）。
+  - **Vertex AI 直连**：原生支持本机 Google Cloud ADC（免填 Key，自动刷新 OAuth2 Token）与 Vertex Express API Key 模式，支持看图与 Google Search 联网。
+  - **服务商一键模板 & 在线拉取模型**：内置 Gemini、DeepSeek、OpenAI、智谱 GLM、通义千问、Kimi、硅基流动、OpenRouter、本地 Ollama 等预设，自动填好协议、Base URL 与推荐模型列表，并支持点击「获取可用模型」一键点选。
 
 ## 构建与安装
 

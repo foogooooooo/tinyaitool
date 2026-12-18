@@ -2,6 +2,7 @@ import Foundation
 
 enum APIProvider: String, Codable {
     case gemini
+    case vertex
     case openai
 }
 
@@ -13,6 +14,58 @@ struct APIProfile: Codable, Identifiable, Equatable {
     var apiKey: String
     var model: String
     var enableWebSearchByDefault: Bool
+    var presetId: String?
+    var vertexProject: String?
+    var vertexRegion: String?
+    var vertexAuthMode: String? // "adc" | "apikey"
+
+    init(
+        id: String,
+        name: String,
+        provider: APIProvider,
+        baseURL: String,
+        apiKey: String,
+        model: String,
+        enableWebSearchByDefault: Bool,
+        presetId: String? = nil,
+        vertexProject: String? = nil,
+        vertexRegion: String? = nil,
+        vertexAuthMode: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.provider = provider
+        self.baseURL = baseURL
+        self.apiKey = apiKey
+        self.model = model
+        self.enableWebSearchByDefault = enableWebSearchByDefault
+        self.presetId = presetId
+        self.vertexProject = vertexProject
+        self.vertexRegion = vertexRegion
+        self.vertexAuthMode = vertexAuthMode
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.provider = try c.decode(APIProvider.self, forKey: .provider)
+        self.baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
+        self.apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+        self.model = try c.decodeIfPresent(String.self, forKey: .model) ?? ""
+        self.enableWebSearchByDefault = try c.decodeIfPresent(Bool.self, forKey: .enableWebSearchByDefault) ?? false
+        self.presetId = try c.decodeIfPresent(String.self, forKey: .presetId)
+        self.vertexProject = try c.decodeIfPresent(String.self, forKey: .vertexProject)
+        self.vertexRegion = try c.decodeIfPresent(String.self, forKey: .vertexRegion)
+        self.vertexAuthMode = try c.decodeIfPresent(String.self, forKey: .vertexAuthMode)
+    }
+}
+
+struct VertexADCStatus: Codable {
+    var adcExists: Bool
+    var adcType: String?
+    var detectedProject: String?
+    var adcPath: String
 }
 
 struct QuickCommand: Codable, Identifiable, Equatable {
@@ -84,24 +137,39 @@ struct AppConfig: Codable, Equatable {
     static func makeDefault() -> AppConfig {
         let geminiProfile = APIProfile(
             id: "gemini-default",
-            name: "Gemini (默认)",
+            name: "Gemini",
             provider: .gemini,
             baseURL: "https://generativelanguage.googleapis.com/v1beta",
             apiKey: "",
             model: "gemini-2.5-flash",
-            enableWebSearchByDefault: false
+            enableWebSearchByDefault: false,
+            presetId: "gemini"
         )
-        let openaiProfile = APIProfile(
-            id: "openai-default",
-            name: "OpenAI 兼容",
-            provider: .openai,
-            baseURL: "https://api.openai.com/v1",
+        let vertexProfile = APIProfile(
+            id: "vertex-default",
+            name: "Vertex AI",
+            provider: .vertex,
+            baseURL: "",
             apiKey: "",
-            model: "gpt-4o-mini",
-            enableWebSearchByDefault: false
+            model: "gemini-2.5-flash",
+            enableWebSearchByDefault: false,
+            presetId: "vertex",
+            vertexProject: "",
+            vertexRegion: "global",
+            vertexAuthMode: "adc"
+        )
+        let deepseekProfile = APIProfile(
+            id: "deepseek-default",
+            name: "DeepSeek",
+            provider: .openai,
+            baseURL: "https://api.deepseek.com/v1",
+            apiKey: "",
+            model: "deepseek-chat",
+            enableWebSearchByDefault: false,
+            presetId: "deepseek"
         )
         return AppConfig(
-            profiles: [geminiProfile, openaiProfile],
+            profiles: [geminiProfile, vertexProfile, deepseekProfile],
             activeProfileId: geminiProfile.id,
             commands: [
                 QuickCommand(

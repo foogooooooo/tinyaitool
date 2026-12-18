@@ -3,6 +3,7 @@
     config: null,
     draft: null,
     permissions: { accessibility: false, screenCapture: false },
+    vertexADC: { adcExists: false, adcType: null, detectedProject: null, adcPath: "" },
     history: [],
     isInstalledInApplications: false,
     activeTab: "overview",
@@ -11,9 +12,119 @@
     recordingHotkeyField: null,
     testStatus: "",
     testOk: null,
+    fetchedModelsMap: {}, // profileId -> [model]
+    fetchStatus: "",
+    fetchOk: null,
+    modelFilter: "",
     historyQuery: "",
     servicesMsg: ""
   };
+
+  var PROVIDER_PRESETS = [
+    {
+      id: "vertex",
+      label: "Vertex AI",
+      provider: "vertex",
+      baseURL: "",
+      vertexRegion: "global",
+      vertexAuthMode: "adc",
+      defaultModel: "gemini-2.5-flash",
+      models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
+      desc: "Google Cloud 直连：支持本机 ADC 免填 Key 或 Vertex API Key，支持看图与 Google 联网搜索。"
+    },
+    {
+      id: "gemini",
+      label: "Gemini",
+      provider: "gemini",
+      baseURL: "https://generativelanguage.googleapis.com/v1beta",
+      defaultModel: "gemini-2.5-flash",
+      models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite", "gemini-2.0-flash"],
+      desc: "Google AI Studio 官方接口，填入 API Key 即可使用，支持看图与 Google 联网。"
+    },
+    {
+      id: "deepseek",
+      label: "DeepSeek",
+      provider: "openai",
+      baseURL: "https://api.deepseek.com/v1",
+      defaultModel: "deepseek-chat",
+      models: ["deepseek-chat", "deepseek-reasoner"],
+      desc: "DeepSeek 官方接口：deepseek-chat 为 V3 对话模型，deepseek-reasoner 为 R1 推理模型。"
+    },
+    {
+      id: "openai",
+      label: "OpenAI",
+      provider: "openai",
+      baseURL: "https://api.openai.com/v1",
+      defaultModel: "gpt-4o-mini",
+      models: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "o4-mini"],
+      desc: "OpenAI 官方接口，支持多模态看图。"
+    },
+    {
+      id: "zhipu",
+      label: "智谱 GLM",
+      provider: "openai",
+      baseURL: "https://open.bigmodel.cn/api/paas/v4",
+      defaultModel: "glm-4-flash",
+      models: ["glm-4-flash", "glm-4-plus", "glm-4v-flash"],
+      desc: "智谱开放平台：glm-4-flash 轻量极速，glm-4v-flash 支持看图。"
+    },
+    {
+      id: "qwen",
+      label: "通义千问",
+      provider: "openai",
+      baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      defaultModel: "qwen-plus",
+      models: ["qwen-turbo", "qwen-plus", "qwen-max", "qwen-vl-max"],
+      desc: "阿里云百炼 OpenAI 兼容接口（qwen-vl-max 支持看图）。"
+    },
+    {
+      id: "kimi",
+      label: "Kimi",
+      provider: "openai",
+      baseURL: "https://api.moonshot.cn/v1",
+      defaultModel: "moonshot-v1-8k",
+      models: ["moonshot-v1-8k", "moonshot-v1-32k", "kimi-latest"],
+      desc: "月之暗面 Moonshot 官方 API。"
+    },
+    {
+      id: "siliconflow",
+      label: "硅基流动",
+      provider: "openai",
+      baseURL: "https://api.siliconflow.cn/v1",
+      defaultModel: "deepseek-ai/DeepSeek-V3",
+      models: ["deepseek-ai/DeepSeek-V3", "deepseek-ai/DeepSeek-R1", "Qwen/Qwen2.5-72B-Instruct"],
+      desc: "硅基流动聚合接口，可点「获取可用模型」拉取完整列表。"
+    },
+    {
+      id: "openrouter",
+      label: "OpenRouter",
+      provider: "openai",
+      baseURL: "https://openrouter.ai/api/v1",
+      defaultModel: "google/gemini-2.5-flash",
+      models: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4", "openai/gpt-4o-mini", "deepseek/deepseek-chat"],
+      desc: "聚合全球主流闭源/开源模型。"
+    },
+    {
+      id: "ollama",
+      label: "本地 Ollama",
+      provider: "openai",
+      baseURL: "http://127.0.0.1:11434/v1",
+      defaultModel: "qwen2.5:7b",
+      models: ["qwen2.5:7b", "llama3.2", "gemma3:4b"],
+      desc: "本机离线运行，无需 API Key，点「获取可用模型」读取本机已安装模型。"
+    },
+    {
+      id: "custom",
+      label: "自定义兼容",
+      provider: "openai",
+      baseURL: "",
+      defaultModel: "",
+      models: [],
+      desc: "任意 OpenAI 兼容中转站或自建接口。"
+    }
+  ];
+
+  var VERTEX_REGIONS = ["global", "us-central1", "asia-northeast1", "europe-west4"];
 
   var TAB_TITLES = {
     overview: "概览",
@@ -83,6 +194,47 @@
     post("saveConfig", state.draft);
   }
 
+  function inferPreset(prof) {
+    if (!prof) return PROVIDER_PRESETS[PROVIDER_PRESETS.length - 1];
+    if (prof.presetId) {
+      var exact = PROVIDER_PRESETS.find(function (p) { return p.id === prof.presetId; });
+      if (exact) return exact;
+    }
+    if (prof.provider === "vertex") return PROVIDER_PRESETS[0];
+    if (prof.provider === "gemini") return PROVIDER_PRESETS[1];
+    var base = (prof.baseURL || "").toLowerCase();
+    var matched = PROVIDER_PRESETS.find(function (p) {
+      return p.baseURL && base.indexOf(p.baseURL.toLowerCase().replace("/v1", "")) !== -1;
+    });
+    return matched || PROVIDER_PRESETS[PROVIDER_PRESETS.length - 1];
+  }
+
+  function applyPresetToProfile(prof, preset) {
+    var oldPreset = inferPreset(prof);
+    var isGenericName = !prof.name || prof.name === "自定义接口" || prof.name === "OpenAI 兼容" || prof.name === oldPreset.label;
+    prof.presetId = preset.id;
+    prof.provider = preset.provider;
+    prof.baseURL = preset.baseURL;
+    if (isGenericName) {
+      prof.name = preset.label;
+    }
+    if (preset.defaultModel) {
+      prof.model = preset.defaultModel;
+    }
+    if (preset.provider === "vertex") {
+      prof.vertexAuthMode = prof.vertexAuthMode || preset.vertexAuthMode || "adc";
+      prof.vertexRegion = prof.vertexRegion || preset.vertexRegion || "global";
+      if (!prof.vertexProject && state.vertexADC && state.vertexADC.detectedProject) {
+        prof.vertexProject = state.vertexADC.detectedProject;
+      }
+    }
+  }
+
+  function isLocalhostURL(url) {
+    var low = String(url || "").toLowerCase();
+    return low.indexOf("127.0.0.1") !== -1 || low.indexOf("localhost") !== -1;
+  }
+
   function switchTab(tab) {
     if (!TAB_TITLES[tab]) tab = "overview";
     state.activeTab = tab;
@@ -110,7 +262,20 @@
   function renderOverview(root) {
     var cfg = state.draft;
     var active = cfg.profiles.find(function (p) { return p.id === cfg.activeProfileId; }) || cfg.profiles[0];
-    var hasKey = active && active.apiKey && active.apiKey.trim().length > 0;
+    var ready = false;
+    var statusText = "尚未配置";
+    if (active) {
+      if (active.provider === "vertex" && (active.vertexAuthMode || "adc") !== "apikey") {
+        ready = !!(state.vertexADC && state.vertexADC.adcExists);
+        statusText = ready ? "本机 Vertex ADC 就绪" : "未检测到本机 ADC";
+      } else if (active.provider === "openai" && isLocalhostURL(active.baseURL)) {
+        ready = true;
+        statusText = "本地模型免 Key";
+      } else {
+        ready = !!(active.apiKey && active.apiKey.trim().length > 0);
+        statusText = ready ? "API Key 已填写" : "尚未填写 API Key";
+      }
+    }
 
     var quickCard = document.createElement("div");
     quickCard.className = "mw-card";
@@ -125,9 +290,9 @@
           '<button type="button" class="glass-btn mw-pill-btn" id="ovShotBtn">框选截图提问</button>' +
         '</div>' +
       '</div>' +
-      '<div class="mw-row-between" style="padding-top:4px;border-top:1px solid var(--line)">' +
-        '<span class="mw-card-desc">当前模型：<strong>' + (active ? (active.name + " · " + active.model) : "未配置") + '</strong></span>' +
-        '<span class="mw-badge ' + (hasKey ? "is-ok" : "is-miss") + '">' + (hasKey ? "API Key 已填写" : "尚未填写 API Key") + '</span>' +
+      '<div class="mw-row-between" style="padding-top:6px;border-top:1px solid var(--line)">' +
+        '<span class="mw-card-desc">当前模型：<strong>' + escapeText(active ? (active.name + " · " + active.model) : "未配置") + '</strong></span>' +
+        '<span class="mw-badge ' + (ready ? "is-ok" : "is-miss") + '">' + statusText + '</span>' +
       '</div>';
     root.appendChild(quickCard);
 
@@ -178,11 +343,20 @@
     var prof = cfg.profiles.find(function (p) { return p.id === state.editingProfileId; }) || cfg.profiles[0];
     if (!prof) return;
     state.editingProfileId = prof.id;
+    var activePreset = inferPreset(prof);
 
+    // 1. Saved profiles bar
     var bar = document.createElement("div");
     bar.className = "mw-card";
-    var chipsHtml = '<div class="mw-row-between"><div class="mw-card-title">配置列表</div><div style="display:flex;gap:8px"><button type="button" class="glass-btn mw-pill-btn" id="apiAddBtn">+ 新增配置</button><button type="button" class="mw-danger-link" id="apiDelBtn">删除当前</button></div></div><div class="mw-profile-chips" id="apiChips"></div>';
-    bar.innerHTML = chipsHtml;
+    bar.innerHTML =
+      '<div class="mw-row-between">' +
+        '<div class="mw-card-title">我的配置</div>' +
+        '<div style="display:flex;gap:8px">' +
+          '<button type="button" class="glass-btn mw-pill-btn" id="apiAddBtn">+ 新增配置</button>' +
+          '<button type="button" class="mw-danger-link" id="apiDelBtn">删除当前</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mw-profile-chips" id="apiChips"></div>';
     root.appendChild(bar);
 
     var chips = $("apiChips");
@@ -194,6 +368,8 @@
       btn.addEventListener("click", function () {
         state.editingProfileId = p.id;
         state.testStatus = "";
+        state.fetchStatus = "";
+        state.modelFilter = "";
         renderContent();
       });
       chips.appendChild(btn);
@@ -203,15 +379,17 @@
       var newId = "custom-" + Date.now();
       cfg.profiles.push({
         id: newId,
-        name: "自定义接口",
+        name: "DeepSeek",
         provider: "openai",
-        baseURL: "https://api.openai.com/v1",
+        baseURL: "https://api.deepseek.com/v1",
         apiKey: "",
-        model: "gpt-4o-mini",
-        enableWebSearchByDefault: false
+        model: "deepseek-chat",
+        enableWebSearchByDefault: false,
+        presetId: "deepseek"
       });
       state.editingProfileId = newId;
       state.testStatus = "";
+      state.fetchStatus = "";
       renderContent();
     });
 
@@ -224,73 +402,248 @@
       renderContent();
     });
 
+    // 2. Main configuration card with Provider Presets
     var form = document.createElement("div");
     form.className = "mw-card";
-    form.innerHTML =
+
+    var html =
+      '<div class="mw-field">' +
+        '<label>快速套用服务商模板（自动填好协议、接口地址与推荐模型）</label>' +
+        '<div class="mw-preset-grid" id="presetGrid"></div>' +
+      '</div>' +
+      '<div class="mw-inline-note">' + escapeText(activePreset.desc) + '</div>' +
       '<div class="mw-grid-2">' +
         '<div class="mw-field"><label>配置名称</label><input id="apiName" type="text"></div>' +
-        '<div class="mw-field"><label>接口协议</label><select id="apiProvider"><option value="gemini">Gemini 原生接口</option><option value="openai">OpenAI 兼容接口</option></select></div>' +
-      '</div>' +
-      '<div class="mw-field"><label>Base URL</label><input id="apiBaseURL" type="text"></div>' +
-      '<div class="mw-grid-2">' +
-        '<div class="mw-field"><label>API Key（仅存于本机）</label>' +
-          '<div style="display:flex;gap:6px"><input id="apiKey" type="' + (state.showApiKey ? "text" : "password") + '" placeholder="粘贴你的 API Key"><button type="button" class="glass-btn mw-pill-btn" id="apiToggleKey">' + (state.showApiKey ? "隐藏" : "显示") + '</button></div>' +
+        '<div class="mw-field"><label>接口协议</label>' +
+          '<select id="apiProvider">' +
+            '<option value="vertex">Vertex AI (Google Cloud)</option>' +
+            '<option value="gemini">Gemini 原生接口</option>' +
+            '<option value="openai">OpenAI 兼容接口</option>' +
+          '</select>' +
         '</div>' +
-        '<div class="mw-field"><label>模型名称</label><input id="apiModel" type="text"></div>' +
+      '</div>';
+
+    if (prof.provider === "vertex") {
+      var authMode = prof.vertexAuthMode || "adc";
+      var adcOk = !!(state.vertexADC && state.vertexADC.adcExists);
+      html +=
+        '<div class="mw-row-between">' +
+          '<span style="font-size:12px;font-weight:500;color:var(--fg-2)">Vertex 认证方式</span>' +
+          '<div style="display:flex;gap:6px">' +
+            '<button type="button" class="glass-btn mw-chip-sm ' + (authMode === "adc" ? "is-active" : "") + '" id="vxModeAdc">本机 ADC（免填 Key）</button>' +
+            '<button type="button" class="glass-btn mw-chip-sm ' + (authMode === "apikey" ? "is-active" : "") + '" id="vxModeKey">Vertex API Key</button>' +
+          '</div>' +
+        '</div>';
+
+      if (authMode === "adc") {
+        html +=
+          '<div class="mw-row-between">' +
+            '<span class="mw-card-desc">本机凭证状态：</span>' +
+            '<div style="display:flex;gap:8px;align-items:center">' +
+              '<span class="mw-badge ' + (adcOk ? "is-ok" : "is-miss") + '">' + (adcOk ? "已检测到 ADC 凭证" : "未检测到 ADC") + '</span>' +
+              '<button type="button" class="glass-btn mw-chip-sm" id="vxDetectBtn">自动填入本机项目</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="mw-grid-2">' +
+            '<div class="mw-field"><label>Google Cloud Project ID</label><input id="vxProject" type="text" placeholder="如 my-gcp-project"></div>' +
+            '<div class="mw-field"><label>Region</label><input id="vxRegion" type="text" placeholder="global"></div>' +
+          '</div>' +
+          '<div class="mw-preset-grid" id="vxRegionChips"></div>';
+      } else {
+        html +=
+          '<div class="mw-field"><label>Vertex AI Express API Key</label>' +
+            '<div style="display:flex;gap:6px"><input id="apiKey" type="' + (state.showApiKey ? "text" : "password") + '" placeholder="粘贴 Vertex Express API Key"><button type="button" class="glass-btn mw-pill-btn" id="apiToggleKey">' + (state.showApiKey ? "隐藏" : "显示") + '</button></div>' +
+          '</div>';
+      }
+    } else {
+      var keyPlaceholder = (prof.provider === "openai" && isLocalhostURL(prof.baseURL))
+        ? "本地模型无需填写 Key"
+        : "粘贴你的 API Key";
+      html +=
+        '<div class="mw-field"><label>Base URL</label><input id="apiBaseURL" type="text" placeholder="https://api.deepseek.com/v1"></div>' +
+        '<div class="mw-field"><label>API Key（仅存于本机）</label>' +
+          '<div style="display:flex;gap:6px"><input id="apiKey" type="' + (state.showApiKey ? "text" : "password") + '" placeholder="' + keyPlaceholder + '"><button type="button" class="glass-btn mw-pill-btn" id="apiToggleKey">' + (state.showApiKey ? "隐藏" : "显示") + '</button></div>' +
+        '</div>';
+    }
+
+    // Model selector + live discovery
+    html +=
+      '<div class="mw-field">' +
+        '<div class="mw-row-between"><label>模型名称</label><button type="button" class="glass-btn mw-chip-sm" id="fetchModelsBtn">获取可用模型</button></div>' +
+        '<input id="apiModel" type="text" placeholder="点击下方推荐芯片或获取在线列表">' +
       '</div>' +
-      '<div class="mw-row-between">' +
-        '<label style="font-size:12.5px;display:flex;align-items:center;gap:6px;cursor:pointer"><input id="apiWebSearch" type="checkbox"> 默认开启联网搜索（仅 Gemini 原生支持）</label>' +
-        '<button type="button" class="glass-btn mw-pill-btn" id="apiSetActiveBtn">' + (cfg.activeProfileId === prof.id ? "已是当前默认" : "设为默认模型") + '</button>' +
-      '</div>' +
-      '<div class="mw-field"><label>全局 System Prompt</label><textarea id="apiSysPrompt" rows="3"></textarea></div>' +
-      '<div class="mw-row-between">' +
+      '<div id="fetchModelsMsg" class="mw-status-msg hidden"></div>' +
+      '<div id="modelFilterWrap" class="mw-field hidden"><input id="modelFilterInput" type="text" placeholder="筛选已获取的模型名称…"></div>' +
+      '<div class="mw-model-chips" id="modelChips"></div>';
+
+    if (prof.provider === "gemini" || prof.provider === "vertex") {
+      html +=
+        '<div class="mw-row-between">' +
+          '<label style="font-size:12.5px;display:flex;align-items:center;gap:6px;cursor:pointer"><input id="apiWebSearch" type="checkbox"> 默认开启 Google 联网搜索</label>' +
+          '<button type="button" class="glass-btn mw-pill-btn" id="apiSetActiveBtn">' + (cfg.activeProfileId === prof.id ? "已是当前默认" : "设为默认模型") + '</button>' +
+        '</div>';
+    } else {
+      html +=
+        '<div class="mw-row-between">' +
+          '<span class="mw-card-desc"></span>' +
+          '<button type="button" class="glass-btn mw-pill-btn" id="apiSetActiveBtn">' + (cfg.activeProfileId === prof.id ? "已是当前默认" : "设为默认模型") + '</button>' +
+        '</div>';
+    }
+
+    html +=
+      '<div class="mw-row-between" style="padding-top:6px;border-top:1px solid var(--line)">' +
         '<div style="display:flex;align-items:center;gap:10px">' +
           '<button type="button" class="glass-btn mw-pill-btn" id="apiTestBtn">测试连接</button>' +
           '<span id="apiTestMsg" class="mw-status-msg"></span>' +
         '</div>' +
         '<button type="button" class="mw-primary-btn" id="apiSaveBtn">保存配置</button>' +
       '</div>';
+
+    form.innerHTML = html;
     root.appendChild(form);
+
+    // Populate preset pills
+    var presetGrid = $("presetGrid");
+    PROVIDER_PRESETS.forEach(function (preset) {
+      var pBtn = document.createElement("button");
+      pBtn.type = "button";
+      pBtn.className = "glass-btn mw-chip-sm" + (activePreset.id === preset.id ? " is-active" : "");
+      pBtn.textContent = preset.label;
+      pBtn.addEventListener("click", function () {
+        applyPresetToProfile(prof, preset);
+        state.testStatus = "";
+        state.fetchStatus = "";
+        state.modelFilter = "";
+        renderContent();
+      });
+      presetGrid.appendChild(pBtn);
+    });
 
     $("apiName").value = prof.name;
     $("apiProvider").value = prof.provider;
-    $("apiBaseURL").value = prof.baseURL;
-    $("apiKey").value = prof.apiKey;
     $("apiModel").value = prof.model;
-    $("apiWebSearch").checked = !!prof.enableWebSearchByDefault;
-    $("apiSysPrompt").value = cfg.systemPrompt || "";
+
+    $("apiName").addEventListener("input", function (e) { prof.name = e.target.value; });
+    $("apiProvider").addEventListener("change", function (e) {
+      prof.provider = e.target.value;
+      if (prof.provider === "vertex") {
+        prof.presetId = "vertex";
+        prof.vertexAuthMode = prof.vertexAuthMode || "adc";
+        prof.vertexRegion = prof.vertexRegion || "global";
+        if (!prof.model) prof.model = "gemini-2.5-flash";
+      } else if (prof.provider === "gemini") {
+        prof.presetId = "gemini";
+        if (!prof.baseURL || prof.baseURL.indexOf("openai") !== -1) {
+          prof.baseURL = "https://generativelanguage.googleapis.com/v1beta";
+        }
+        if (!prof.model) prof.model = "gemini-2.5-flash";
+      } else {
+        if (prof.presetId === "vertex" || prof.presetId === "gemini") prof.presetId = "custom";
+        if (!prof.baseURL || prof.baseURL.indexOf("googleapis") !== -1) {
+          prof.baseURL = "https://api.openai.com/v1";
+        }
+      }
+      renderContent();
+    });
+    $("apiModel").addEventListener("input", function (e) {
+      prof.model = e.target.value;
+      renderModelChips(prof, activePreset);
+    });
+
+    if (prof.provider === "vertex") {
+      $("vxModeAdc").addEventListener("click", function () {
+        prof.vertexAuthMode = "adc";
+        renderContent();
+      });
+      $("vxModeKey").addEventListener("click", function () {
+        prof.vertexAuthMode = "apikey";
+        renderContent();
+      });
+      if ((prof.vertexAuthMode || "adc") === "adc") {
+        $("vxProject").value = prof.vertexProject || "";
+        $("vxRegion").value = prof.vertexRegion || "global";
+        $("vxProject").addEventListener("input", function (e) { prof.vertexProject = e.target.value; });
+        $("vxRegion").addEventListener("input", function (e) { prof.vertexRegion = e.target.value; });
+        $("vxDetectBtn").addEventListener("click", function () {
+          post("detectVertexADC");
+          if (state.vertexADC && state.vertexADC.detectedProject) {
+            prof.vertexProject = state.vertexADC.detectedProject;
+            $("vxProject").value = prof.vertexProject;
+            showToast("已填入本机项目");
+          } else {
+            showToast("未找到默认项目，请手动填写 Project ID");
+          }
+        });
+        var rChips = $("vxRegionChips");
+        VERTEX_REGIONS.forEach(function (reg) {
+          var rb = document.createElement("button");
+          rb.type = "button";
+          rb.className = "glass-btn mw-chip-sm" + ((prof.vertexRegion || "global") === reg ? " is-active" : "");
+          rb.textContent = reg;
+          rb.addEventListener("click", function () {
+            prof.vertexRegion = reg;
+            $("vxRegion").value = reg;
+            renderContent();
+          });
+          rChips.appendChild(rb);
+        });
+      } else {
+        $("apiKey").value = prof.apiKey;
+        $("apiKey").addEventListener("input", function (e) { prof.apiKey = e.target.value; });
+        $("apiToggleKey").addEventListener("click", function () {
+          state.showApiKey = !state.showApiKey;
+          renderContent();
+        });
+      }
+    } else {
+      $("apiBaseURL").value = prof.baseURL;
+      $("apiKey").value = prof.apiKey;
+      $("apiBaseURL").addEventListener("input", function (e) { prof.baseURL = e.target.value; });
+      $("apiKey").addEventListener("input", function (e) { prof.apiKey = e.target.value; });
+      $("apiToggleKey").addEventListener("click", function () {
+        state.showApiKey = !state.showApiKey;
+        renderContent();
+      });
+    }
+
+    if ($("apiWebSearch")) {
+      $("apiWebSearch").checked = !!prof.enableWebSearchByDefault;
+      $("apiWebSearch").addEventListener("change", function (e) { prof.enableWebSearchByDefault = e.target.checked; });
+    }
+
+    // Model chips + live fetch
+    if (state.fetchStatus) {
+      var fMsg = $("fetchModelsMsg");
+      fMsg.textContent = state.fetchStatus;
+      fMsg.className = "mw-status-msg " + (state.fetchOk ? "is-ok" : "is-err");
+    }
+
+    var fetchedList = state.fetchedModelsMap[prof.id] || [];
+    if (fetchedList.length > 12) {
+      $("modelFilterWrap").classList.remove("hidden");
+      $("modelFilterInput").value = state.modelFilter;
+      $("modelFilterInput").addEventListener("input", function (e) {
+        state.modelFilter = e.target.value;
+        renderModelChips(prof, activePreset);
+      });
+    }
+
+    renderModelChips(prof, activePreset);
+
+    $("fetchModelsBtn").addEventListener("click", function () {
+      state.fetchStatus = "正在获取可用模型…";
+      state.fetchOk = null;
+      var fMsg = $("fetchModelsMsg");
+      fMsg.textContent = state.fetchStatus;
+      fMsg.className = "mw-status-msg";
+      post("fetchModels", prof);
+    });
 
     if (state.testStatus) {
       var tMsg = $("apiTestMsg");
       tMsg.textContent = state.testStatus;
       tMsg.className = "mw-status-msg " + (state.testOk ? "is-ok" : "is-err");
     }
-
-    $("apiName").addEventListener("input", function (e) { prof.name = e.target.value; });
-    $("apiProvider").addEventListener("change", function (e) {
-      prof.provider = e.target.value;
-      if (prof.provider === "gemini" && prof.baseURL.indexOf("openai") !== -1) {
-        prof.baseURL = "https://generativelanguage.googleapis.com/v1beta";
-        prof.model = "gemini-2.5-flash";
-        $("apiBaseURL").value = prof.baseURL;
-        $("apiModel").value = prof.model;
-      } else if (prof.provider === "openai" && prof.baseURL.indexOf("googleapis") !== -1) {
-        prof.baseURL = "https://api.openai.com/v1";
-        prof.model = "gpt-4o-mini";
-        $("apiBaseURL").value = prof.baseURL;
-        $("apiModel").value = prof.model;
-      }
-    });
-    $("apiBaseURL").addEventListener("input", function (e) { prof.baseURL = e.target.value; });
-    $("apiKey").addEventListener("input", function (e) { prof.apiKey = e.target.value; });
-    $("apiModel").addEventListener("input", function (e) { prof.model = e.target.value; });
-    $("apiWebSearch").addEventListener("change", function (e) { prof.enableWebSearchByDefault = e.target.checked; });
-    $("apiSysPrompt").addEventListener("input", function (e) { cfg.systemPrompt = e.target.value; });
-
-    $("apiToggleKey").addEventListener("click", function () {
-      state.showApiKey = !state.showApiKey;
-      renderContent();
-    });
 
     $("apiSetActiveBtn").addEventListener("click", function () {
       cfg.activeProfileId = prof.id;
@@ -308,6 +661,50 @@
 
     $("apiSaveBtn").addEventListener("click", function () {
       saveDraft();
+    });
+
+    // 3. Secondary card for Global System Prompt
+    var sysCard = document.createElement("div");
+    sysCard.className = "mw-card";
+    sysCard.innerHTML =
+      '<div class="mw-row-between"><div class="mw-card-title">全局 System Prompt</div><button type="button" class="glass-btn mw-chip-sm" id="sysSaveBtn">保存提示词</button></div>' +
+      '<div class="mw-field"><textarea id="apiSysPrompt" rows="2"></textarea></div>';
+    root.appendChild(sysCard);
+    $("apiSysPrompt").value = cfg.systemPrompt || "";
+    $("apiSysPrompt").addEventListener("input", function (e) { cfg.systemPrompt = e.target.value; });
+    $("sysSaveBtn").addEventListener("click", function () { saveDraft(); });
+  }
+
+  function renderModelChips(prof, activePreset) {
+    var box = $("modelChips");
+    if (!box) return;
+    box.innerHTML = "";
+
+    var fetched = state.fetchedModelsMap[prof.id] || [];
+    var combined = [];
+    var seen = {};
+    (activePreset.models || []).forEach(function (m) {
+      if (!seen[m]) { seen[m] = true; combined.push(m); }
+    });
+    fetched.forEach(function (m) {
+      if (!seen[m]) { seen[m] = true; combined.push(m); }
+    });
+
+    var q = (state.modelFilter || "").trim().toLowerCase();
+    var visible = q ? combined.filter(function (m) { return m.toLowerCase().indexOf(q) !== -1; }) : combined;
+
+    visible.slice(0, 60).forEach(function (modelName) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "glass-btn mw-model-chip" + (prof.model === modelName ? " is-active" : "");
+      btn.textContent = modelName;
+      btn.addEventListener("click", function () {
+        prof.model = modelName;
+        var inp = $("apiModel");
+        if (inp) inp.value = modelName;
+        renderModelChips(prof, activePreset);
+      });
+      box.appendChild(btn);
     });
   }
 
@@ -568,6 +965,7 @@
           state.draft = JSON.parse(JSON.stringify(payload.config));
           state.editingProfileId = state.draft.activeProfileId;
           state.permissions = payload.permissions || state.permissions;
+          state.vertexADC = payload.vertexADC || state.vertexADC;
           state.history = Array.isArray(payload.history) ? payload.history : [];
           state.isInstalledInApplications = !!payload.isInstalledInApplications;
           applyThemeAndArt(state.draft);
@@ -576,12 +974,18 @@
 
         case "mainShown":
           if (payload.permissions) state.permissions = payload.permissions;
+          if (payload.vertexADC) state.vertexADC = payload.vertexADC;
           if (Array.isArray(payload.history)) state.history = payload.history;
           if (typeof payload.isInstalledInApplications === "boolean") {
             state.isInstalledInApplications = payload.isInstalledInApplications;
           }
           if (payload.tab) switchTab(payload.tab);
           else renderContent();
+          break;
+
+        case "vertexADCStatus":
+          state.vertexADC = payload || state.vertexADC;
+          if (state.activeTab === "api" || state.activeTab === "overview") renderContent();
           break;
 
         case "configUpdated":
@@ -621,6 +1025,17 @@
               el.textContent = state.testStatus;
               el.className = "mw-status-msg " + (state.testOk ? "is-ok" : "is-err");
             }
+          }
+          break;
+
+        case "modelsFetched":
+          state.fetchOk = !!payload.ok;
+          state.fetchStatus = payload.message || "";
+          if (payload.profileId && Array.isArray(payload.models) && payload.models.length > 0) {
+            state.fetchedModelsMap[payload.profileId] = payload.models;
+          }
+          if (state.activeTab === "api") {
+            renderContent();
           }
           break;
       }

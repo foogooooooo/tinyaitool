@@ -87,7 +87,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
                 "tab": tab as Any,
                 "permissions": encodeToDict(SelectionCapture.shared.permissionStatus()) ?? [:],
                 "history": encodeToDict(HistoryStore.shared.items) ?? [],
-                "isInstalledInApplications": Bundle.main.bundlePath.hasPrefix("/Applications/")
+                "isInstalledInApplications": Bundle.main.bundlePath.hasPrefix("/Applications/"),
+                "vertexADC": encodeToDict(VertexAuth.shared.detectLocalADC()) ?? [:]
             ])
         } else if let tab {
             pendingTab = tab
@@ -155,6 +156,12 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
         case "testProfile":
             handleTestProfile(payload)
 
+        case "fetchModels":
+            handleFetchModels(payload)
+
+        case "detectVertexADC":
+            sendEvent(name: "vertexADCStatus", payload: VertexAuth.shared.detectLocalADC())
+
         case "openPermission":
             if let kind = payload["kind"] as? String {
                 SelectionCapture.shared.openSystemSettings(for: kind)
@@ -165,13 +172,13 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
 
         case "refreshServices":
             NSUpdateDynamicServices()
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/System/Library/CoreServices/pbs")
                 proc.arguments = ["-update"]
                 try? proc.run()
                 proc.waitUntilExit()
-                DispatchQueue.main.async { [weak self] in
+                DispatchQueue.main.async {
                     self?.sendRawEvent(name: "servicesRefreshed", jsonDict: ["ok": true])
                 }
             }
@@ -215,7 +222,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
             "config": encodeToDict(cfg) ?? [:],
             "permissions": encodeToDict(perms) ?? [:],
             "history": encodeToDict(HistoryStore.shared.items) ?? [],
-            "isInstalledInApplications": Bundle.main.bundlePath.hasPrefix("/Applications/")
+            "isInstalledInApplications": Bundle.main.bundlePath.hasPrefix("/Applications/"),
+            "vertexADC": encodeToDict(VertexAuth.shared.detectLocalADC()) ?? [:]
         ])
     }
 
@@ -240,6 +248,23 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
                     "profileId": profile.id,
                     "ok": result.ok,
                     "latencyMs": result.latencyMs,
+                    "message": result.message
+                ])
+            }
+        }
+    }
+
+    private func handleFetchModels(_ payload: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let profile = try? JSONDecoder().decode(APIProfile.self, from: data)
+        else { return }
+        Task {
+            let result = await AIClient.shared.fetchModels(profile: profile)
+            await MainActor.run { [weak self] in
+                self?.sendRawEvent(name: "modelsFetched", jsonDict: [
+                    "profileId": profile.id,
+                    "ok": result.ok,
+                    "models": result.models,
                     "message": result.message
                 ])
             }
