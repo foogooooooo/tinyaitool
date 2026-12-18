@@ -263,3 +263,89 @@ html[data-theme="dark"] {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* 艾宾浩斯「底图」色系：主界面底层大气渐变（docs/design.md & style.css） */
+html[data-art] body.has-art {
+  background: var(--canvas-base, #e5ece5);
+}
+
+html[data-art] body.has-art::before {
+  content: "";
+  position: fixed;
+  inset: var(--canvas-inset, 0);
+  z-index: -1;
+  pointer-events: none;
+  background: var(--canvas-art);
+  transform: rotate(var(--canvas-turn, 0deg));
+}
+
+html[data-art="mint"] {
+  --canvas-inset: -60%;
+  --canvas-turn: -24deg;
+  --canvas-base: #e5ece5;
+  --art-core: #c1d9c9;
+  --art-band: #cde0d3;
+  --art-halo: #d6e5da;
+  --canvas-art:
+    radial-gradient(27% 14.5% at 50% 50%, var(--art-core) 0%, var(--art-band) 42%, transparent 100%),
+    radial-gradient(42% 27% at 50% 50%, var(--art-halo) 0%, transparent 100%),
+    var(--canvas-base);
+}
+
+html[data-art="mist"] {
+  --canvas-inset: -60%;
+  --canvas-turn: -24deg;
+  --canvas-base: #e5e9ee;
+  --art-core: #c2d1e0;
+  --art-band: #cedbe7;
+  --art-halo: #d7e1ea;
+  --canvas-art:
+    radial-gradient(27% 14.5% at 50% 50%, var(--art-core) 0%, var(--art-band) 42%, transparent 100%),
+    radial-gradient(42% 27% at 50% 50%, var(--art-halo) 0%, transparent 100%),
+    var(--canvas-base);
+}
+
+html[data-art="dusk"] {
+  --canvas-inset: 0;
+  --canvas-turn: 0deg;
+  --canvas-base: #ebe8eb;
+  --canvas-art:
+    radial-gradient(80% 50% at 50% 100%, #e8c8c3 0%, transparent 100%),
+    linear-gradient(180deg, #d2dcea 0%, #e1e4ec 40%, #ece7ea 70%, #ecdbd8 100%);
+}
+
+html[data-art="dawn"] {
+  --canvas-inset: 0;
+  --canvas-turn: 0deg;
+  --canvas-base: #ebeae1;
+  --canvas-art:
+    radial-gradient(70% 45% at 50% 0%, #f1e3c9 0%, transparent 100%),
+    linear-gradient(180deg, #efe8d8 0%, #ebebe0 42%, #dde8dc 72%, #c9ddcc 100%);
+}
+
+html[data-art="moon"] {
+  --canvas-inset: 0;
+  --canvas-turn: 0deg;
+  --canvas-base: #edeff1;
+  --canvas-art: linear-gradient(180deg, #c8d2de 0%, #d8dfe8 28%, #e6eaef 58%, #f1f2f2 100%);
+}
+
+html[data-art="none"] {
+  --canvas-inset: 0;
+  --canvas-turn: 0deg;
+  --canvas-base: #f4f2ec;
+  --canvas-art: #f4f2ec;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"][data-art] {
+    --canvas-base: #141b27;
+    --canvas-art: linear-gradient(180deg, #1b2436 0%, #141b27 60%, #101520 100%);
+  }
+}
+
+html[data-theme="dark"][data-art] {
+  --canvas-base: #141b27;
+  --canvas-art: linear-gradient(180deg, #1b2436 0%, #141b27 60%, #101520 100%);
+}
+

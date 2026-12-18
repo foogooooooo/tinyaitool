@@ -39,10 +39,47 @@ struct AppConfig: Codable, Equatable {
     var activeProfileId: String
     var commands: [QuickCommand]
     var theme: String
+    var canvasArt: String
     var systemPrompt: String
     var askHotkey: HotkeyConfig
     var screenshotHotkey: HotkeyConfig
     var quickAskHotkey: HotkeyConfig
+
+    init(
+        profiles: [APIProfile],
+        activeProfileId: String,
+        commands: [QuickCommand],
+        theme: String,
+        canvasArt: String,
+        systemPrompt: String,
+        askHotkey: HotkeyConfig,
+        screenshotHotkey: HotkeyConfig,
+        quickAskHotkey: HotkeyConfig
+    ) {
+        self.profiles = profiles
+        self.activeProfileId = activeProfileId
+        self.commands = commands
+        self.theme = theme
+        self.canvasArt = canvasArt
+        self.systemPrompt = systemPrompt
+        self.askHotkey = askHotkey
+        self.screenshotHotkey = screenshotHotkey
+        self.quickAskHotkey = quickAskHotkey
+    }
+
+    init(from decoder: Decoder) throws {
+        let defaults = AppConfig.makeDefault()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.profiles = try c.decodeIfPresent([APIProfile].self, forKey: .profiles) ?? defaults.profiles
+        self.activeProfileId = try c.decodeIfPresent(String.self, forKey: .activeProfileId) ?? defaults.activeProfileId
+        self.commands = try c.decodeIfPresent([QuickCommand].self, forKey: .commands) ?? defaults.commands
+        self.theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? defaults.theme
+        self.canvasArt = try c.decodeIfPresent(String.self, forKey: .canvasArt) ?? defaults.canvasArt
+        self.systemPrompt = try c.decodeIfPresent(String.self, forKey: .systemPrompt) ?? defaults.systemPrompt
+        self.askHotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .askHotkey) ?? defaults.askHotkey
+        self.screenshotHotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .screenshotHotkey) ?? defaults.screenshotHotkey
+        self.quickAskHotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .quickAskHotkey) ?? defaults.quickAskHotkey
+    }
 
     static func makeDefault() -> AppConfig {
         let geminiProfile = APIProfile(
@@ -99,6 +136,7 @@ struct AppConfig: Codable, Equatable {
                 )
             ],
             theme: "system",
+            canvasArt: "mint",
             systemPrompt: "你是 TinyAITool，一个轻量、精准、高密度的桌面 AI 助手。请默认用简洁清晰的中文直接回答问题，避免空泛寒暄；涉及代码或命令行时给出可直接使用的示例。",
             askHotkey: .unassigned,
             screenshotHotkey: .unassigned,
@@ -140,4 +178,14 @@ struct CitationSource: Codable {
 struct PermissionStatus: Codable {
     var accessibility: Bool
     var screenCapture: Bool
+}
+
+struct HistoryItem: Codable, Identifiable {
+    var id: String
+    var createdAt: Double
+    var question: String
+    var answer: String
+    var contextPreview: String?
+    var hasImage: Bool
+    var modelName: String
 }

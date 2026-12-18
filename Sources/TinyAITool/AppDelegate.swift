@@ -4,17 +4,38 @@ import Foundation
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var panel: FloatingPanel!
+    private var mainWindow: MainWindow!
     private let hotkeyManager = HotkeyManager()
     private let servicesProvider = ServicesProvider()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        setupEditMenu()
+        setupAppMenu()
 
         panel = FloatingPanel()
+        mainWindow = MainWindow()
+
         panel.onConfigSaved = { [weak self] newConfig in
             self?.hotkeyManager.reload(config: newConfig)
+            self?.mainWindow.pushConfig(newConfig)
         }
         panel.onRequestScreenshot = { [weak self] in
+            self?.triggerScreenshotFlow()
+        }
+        panel.onOpenMainWindow = { [weak self] tab in
+            self?.mainWindow.showWindow(tab: tab)
+        }
+        panel.onHistoryAppended = { [weak self] in
+            self?.mainWindow.pushHistory()
+        }
+
+        mainWindow.onConfigSaved = { [weak self] newConfig in
+            self?.hotkeyManager.reload(config: newConfig)
+            self?.panel.syncConfig(newConfig)
+        }
+        mainWindow.onTriggerFloatingAsk = { [weak self] in
+            self?.panel.showNearCursor(context: nil)
+        }
+        mainWindow.onTriggerScreenshot = { [weak self] in
             self?.triggerScreenshotFlow()
         }
 
@@ -23,11 +44,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupServices()
     }
 
-    private func setupEditMenu() {
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        mainWindow.showWindow()
+        return true
+    }
+
+    private func setupAppMenu() {
         let mainMenu = NSMenu()
+
+        // App Menu
         let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "TinyAITool")
+        let settingsItem = NSMenuItem(title: "打开主界面 / 设置…", action: #selector(menuMainWindow), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(NSMenuItem.separator())
+        let quitItem = NSMenuItem(title: "退出 TinyAITool", action: #selector(menuQuit), keyEquivalent: "q")
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
+        // File Menu (for ⌘W closing Main Window)
+        let fileMenuItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenuItem.submenu = fileMenu
+        mainMenu.addItem(fileMenuItem)
+
+        // Edit Menu (ensures ⌘C/⌘V/⌘A/⌘X/⌘Z work in WKWebView inputs)
         let editMenuItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -73,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         let cfg = ConfigStore.shared.config
 
-        let askTitle = cfg.askHotkey.isAssigned ? "唤起 TinyAITool (\(cfg.askHotkey.display))" : "唤起 TinyAITool"
+        let askTitle = cfg.askHotkey.isAssigned ? "唤起轻浮窗 (\(cfg.askHotkey.display))" : "唤起轻浮窗"
         let askItem = NSMenuItem(title: askTitle, action: #selector(menuAsk), keyEquivalent: "")
         askItem.target = self
         menu.addItem(askItem)
@@ -85,9 +130,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        let settingsItem = NSMenuItem(title: "设置 API 与快捷键…", action: #selector(menuSettings), keyEquivalent: "")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
+        let mainItem = NSMenuItem(title: "打开主界面 / 设置…", action: #selector(menuMainWindow), keyEquivalent: "")
+        mainItem.target = self
+        menu.addItem(mainItem)
+
+        menu.addItem(NSMenuItem.separator())
 
         let quitItem = NSMenuItem(title: "退出 TinyAITool", action: #selector(menuQuit), keyEquivalent: "q")
         quitItem.target = self
@@ -104,8 +151,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         triggerScreenshotFlow()
     }
 
-    @objc private func menuSettings() {
-        panel.showNearCursor(context: nil, openSettings: true)
+    @objc private func menuMainWindow() {
+        mainWindow.showWindow()
     }
 
     @objc private func menuQuit() {

@@ -11,6 +11,8 @@ final class FloatingPanel: NSPanel, NSWindowDelegate, WKScriptMessageHandler, WK
     var isPinned = false
     var onConfigSaved: ((AppConfig) -> Void)?
     var onRequestScreenshot: (() -> Void)?
+    var onOpenMainWindow: ((String?) -> Void)?
+    var onHistoryAppended: (() -> Void)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -126,6 +128,12 @@ final class FloatingPanel: NSPanel, NSWindowDelegate, WKScriptMessageHandler, WK
 
     func deliverScreenshot(_ context: CapturedContext) {
         showNearCursor(context: context)
+    }
+
+    func syncConfig(_ cfg: AppConfig) {
+        applyTheme(cfg.theme)
+        guard isWebReady else { return }
+        sendEvent(name: "configUpdated", payload: cfg)
     }
 
     private func positionNearMouseIfNotPinned() {
@@ -254,6 +262,20 @@ final class FloatingPanel: NSPanel, NSWindowDelegate, WKScriptMessageHandler, WK
         case "openExternalURL":
             if let urlStr = payload["url"] as? String, let url = URL(string: urlStr) {
                 NSWorkspace.shared.open(url)
+            }
+
+        case "openMainWindow":
+            let tab = payload["tab"] as? String
+            if !isPinned {
+                hidePanel()
+            }
+            onOpenMainWindow?(tab)
+
+        case "saveHistory":
+            if let data = try? JSONSerialization.data(withJSONObject: payload),
+               let item = try? JSONDecoder().decode(HistoryItem.self, from: data) {
+                HistoryStore.shared.append(item)
+                onHistoryAppended?()
             }
 
         default:
