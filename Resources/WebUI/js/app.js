@@ -12,8 +12,12 @@
     webSearchOn: false,
     userScrolledUp: false,
     rafPending: false,
-    capturedText: ""
+    capturedText: "",
+    hiddenAt: 0
   };
+
+  // 浮窗因失焦被收起后，未发送的草稿在这段时间内仍算「同一个对话框」
+  var DRAFT_KEEP_MS = 2 * 60 * 1000;
 
   var INPUT_MAX_HEIGHT = 160;
 
@@ -34,13 +38,61 @@
     return val;
   }
 
-  // 选中的文字像粘贴一样直接进输入框，可编辑、回车即发
-  function fillInput(text) {
+  // 选中的文字像粘贴一样直接进输入框，可编辑、回车即发；追加时接在已有内容后面
+  function fillInput(text, append) {
     var input = $("promptInput");
     if (!input) return;
-    input.value = text;
+    var existing = input.value.replace(/\s+$/, "");
+    input.value = (append && existing) ? existing + "\n\n" + text : text;
     autosizeInput();
-    input.scrollTop = 0;
+    input.scrollTop = append ? input.scrollHeight : 0;
+  }
+
+  function hasUnsentDraft() {
+    var input = $("promptInput");
+    var typed = input ? input.value.trim() : "";
+    return !!typed || !!(state.context && state.context.imageBase64);
+  }
+
+  // 收起不久、还没开始对话、且有草稿 → 继续往这个对话框里加
+  function shouldContinueDraft() {
+    return state.messages.length === 0 &&
+      hasUnsentDraft() &&
+      state.hiddenAt > 0 &&
+      Date.now() - state.hiddenAt < DRAFT_KEEP_MS;
+  }
+
+  function applyCapturedContext(payload) {
+    payload = payload || {};
+    var text = payload.text ? String(payload.text).trim() : "";
+    var append = !!payload.append || shouldContinueDraft();
+
+    if (!append) {
+      resetConversation();
+      takeInputValue();
+      state.context = null;
+    }
+    if (text) {
+      fillInput(text, append);
+      state.capturedText = state.capturedText && append ? state.capturedText + "\n\n" + text : text;
+    }
+    // 只有图片留在附件卡片里（新截图替换旧截图），文字已进输入框
+    if (payload.imageBase64) {
+      state.context = {
+        text: null,
+        imageBase64: payload.imageBase64,
+        imageMimeType: payload.imageMimeType,
+        sourceApp: payload.sourceApp
+      };
+    }
+    renderContext();
+
+    var autoId = payload.autoCommandId;
+    if (autoId && state.config) {
+      var cmd = state.config.commands.find(function (c) { return c.id === autoId; });
+      if (cmd) { runCommand(cmd); return; }
+    }
+    focusInput();
   }
 
   function post(type, payload) {
@@ -169,7 +221,15 @@
       card.className = "msg-card" + (msg.role === "user" ? " is-user" : "");
 
       if (msg.role === "user") {
-        card.textContent = msg.displayLabel || msg.text;
+        if (msg.imageBase64) {
+          var img = document.createElement("img");
+          img.className = "msg-thumb";
+          img.src = "data:" + (msg.imageMimeType || "image/png") + ";base64," + msg.imageBase64;
+          card.appendChild(img);
+        }
+        var label = document.createElement("div");
+        label.textContent = msg.displayLabel || msg.text;
+        card.appendChild(label);
       } else {
         var body = document.createElement("div");
         body.className = "msg-body";
@@ -264,14 +324,17 @@
     var imageBase64 = null;
     var imageMime = null;
 
-    if (isFirstTurn && state.context) {
-      if (state.context.text) {
+    if (state.context) {
+      if (isFirstTurn && state.context.text) {
         fullText = instruction + "\n\n---\n" + state.context.text;
       }
+      // 附件图片跟着下一条发出的消息走（追问时新截的图也能带上），发出后清掉附件卡片
       if (state.context.imageBase64) {
         imageBase64 = state.context.imageBase64;
         imageMime = state.context.imageMimeType || "image/png";
       }
+      state.context = null;
+      renderContext();
     }
 
     state.errorMessage = "";
@@ -359,7 +422,7 @@
       question: userMsg.displayLabel || userMsg.text,
       answer: assistantMsg.text,
       contextPreview: preview,
-      hasImage: !!(state.context && state.context.imageBase64),
+      hasImage: !!userMsg.imageBase64,
       modelName: activeProf ? (activeProf.name + " · " + activeProf.model) : "Unknown"
     });
   }
@@ -391,27 +454,11 @@
           break;
 
         case "setContext":
-          resetConversation();
-          takeInputValue();
-          var capturedText = (payload && payload.text) ? String(payload.text) : "";
-          state.capturedText = capturedText.trim();
-          if (capturedText.trim()) fillInput(capturedText.trim());
-          // 只有图片留在上下文卡片里，文字已进输入框
-          state.context = (payload && payload.imageBase64) ? {
-            text: null,
-            imageBase64: payload.imageBase64,
-            imageMimeType: payload.imageMimeType,
-            sourceApp: payload.sourceApp,
-            autoCommandId: payload.autoCommandId
-          } : null;
-          renderContext();
-          var autoId = payload && payload.autoCommandId;
-          if (autoId && state.config) {
-            var cmd = state.config.commands.find(function (c) { return c.id === autoId; });
-            if (cmd) runCommand(cmd);
-          } else {
-            focusInput();
-          }
+          applyCapturedContext(payload);
+          break;
+
+        case "panelHidden":
+          state.hiddenAt = Date.now();
           break;
 
         case "openSettings":

@@ -239,8 +239,11 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
             sendEvent(name: "vertexADCStatus", payload: VertexAuth.shared.detectLocalADC())
 
         case "openPermission":
-            if let kind = payload["kind"] as? String {
-                SelectionCapture.shared.openSystemSettings(for: kind)
+            switch payload["kind"] as? String {
+            case "accessibility": PermissionGuide.shared.requestAndOpen(.accessibility)
+            case "screen": PermissionGuide.shared.requestAndOpen(.screenCapture)
+            case let kind?: SelectionCapture.shared.openSystemSettings(for: kind)
+            case nil: break
             }
 
         case "checkPermissions":

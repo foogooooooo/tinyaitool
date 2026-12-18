@@ -94,10 +94,14 @@ final class FloatingPanel: NSPanel, NSWindowDelegate, WKScriptMessageHandler, WK
         }
     }
 
-    func showNearCursor(context: CapturedContext? = nil, openSettings: Bool = false) {
+    /// append = true：浮窗本来就开着（或截图前开着），新内容追加进当前对话框而不是重开
+    func showNearCursor(context: CapturedContext? = nil, openSettings: Bool = false, append: Bool = false) {
+        let appendToCurrent = append || self.isVisible
         if let context {
             if isWebReady {
-                sendEvent(name: "setContext", payload: context)
+                var dict = (encodeToDict(context) as? [String: Any]) ?? [:]
+                dict["append"] = appendToCurrent
+                sendRawEvent(name: "setContext", jsonDict: dict)
             } else {
                 pendingContext = context
             }
@@ -106,7 +110,9 @@ final class FloatingPanel: NSPanel, NSWindowDelegate, WKScriptMessageHandler, WK
             sendEvent(name: "openSettings", payload: ["open": true])
         }
 
-        positionNearMouseIfNotPinned()
+        if !appendToCurrent {
+            positionNearMouseIfNotPinned()
+        }
         NSApp.activate(ignoringOtherApps: true)
         self.makeKeyAndOrderFront(nil)
         if isWebReady {
@@ -123,11 +129,15 @@ final class FloatingPanel: NSPanel, NSWindowDelegate, WKScriptMessageHandler, WK
     }
 
     func hidePanel() {
+        guard self.isVisible else { return }
         self.orderOut(nil)
+        if isWebReady {
+            sendRawEvent(name: "panelHidden", jsonDict: [:])
+        }
     }
 
-    func deliverScreenshot(_ context: CapturedContext) {
-        showNearCursor(context: context)
+    func deliverScreenshot(_ context: CapturedContext, append: Bool) {
+        showNearCursor(context: context, append: append)
     }
 
     func syncConfig(_ cfg: AppConfig) {

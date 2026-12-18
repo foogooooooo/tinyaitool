@@ -547,3 +547,12 @@ html, body {
 .hidden {
   display: none !important;
 }
+
+.msg-card.is-user .msg-thumb {
+  display: block;
+  max-width: 160px;
+  max-height: 96px;
+  border-radius: 8px;
+  margin-bottom: 6px;
+  object-fit: cover;
+}

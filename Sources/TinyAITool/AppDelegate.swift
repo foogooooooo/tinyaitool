@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHotkeys()
         setupServices()
         setupContextClick()
+        PermissionGuide.shared.checkOnLaunch()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -146,6 +147,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
+        let missingCount = PermissionGuide.shared.missing.count
+        let permTitle = missingCount > 0 ? "检查权限…（缺 \(missingCount) 项）" : "检查权限…"
+        let permItem = NSMenuItem(title: permTitle, action: #selector(menuPermissions), keyEquivalent: "")
+        permItem.target = self
+        menu.addItem(permItem)
+
         let mainItem = NSMenuItem(title: "打开主界面 / 设置…", action: #selector(menuMainWindow), keyEquivalent: "")
         mainItem.target = self
         menu.addItem(mainItem)
@@ -167,6 +174,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         triggerScreenshotFlow()
     }
 
+    @objc private func menuPermissions() {
+        PermissionGuide.shared.presentStatus()
+    }
+
     @objc private func menuMainWindow() {
         mainWindow.showWindow()
     }
@@ -180,6 +191,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             switch action {
             case .askSelection:
+                guard PermissionGuide.shared.ensure(
+                    .accessibility,
+                    reason: "读取选中文字需要「辅助功能」权限",
+                    continueTitle: "先打开空白对话框"
+                ) else { return }
                 SelectionCapture.shared.captureSelectedContext { ctx in
                     self.panel.showNearCursor(context: ctx)
                 }
@@ -213,12 +229,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func triggerScreenshotFlow() {
+        // 截图前浮窗开着 → 截完追加进同一个对话框；取消截图则把浮窗原样放回来
+        let wasVisible = panel.isVisible
+        // 预检可能在授权后、重启前仍返回 false，所以允许「仍然截图」
+        guard PermissionGuide.shared.ensure(
+            .screenCapture,
+            reason: "截图提问需要「屏幕录制」权限",
+            continueTitle: "仍然截图"
+        ) else { return }
         SelectionCapture.shared.captureScreenshot(beforeCapture: {
             self.panel.hidePanel()
         }, completion: { [weak self] ctx in
             guard let self else { return }
             if let ctx {
-                self.panel.deliverScreenshot(ctx)
+                self.panel.deliverScreenshot(ctx, append: wasVisible)
+            } else if wasVisible {
+                self.panel.showNearCursor(context: nil, append: true)
             }
         })
     }
