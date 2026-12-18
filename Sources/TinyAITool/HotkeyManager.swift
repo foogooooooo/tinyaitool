@@ -69,6 +69,7 @@ final class HotkeyManager {
     }
 
     private func register(action: Action, hotkey: HotkeyConfig) {
+        guard hotkey.isAssigned else { return }
         var ref: EventHotKeyRef?
         let id = EventHotKeyID(signature: signature, id: action.rawValue)
         let status = RegisterEventHotKey(

@@ -73,11 +73,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         let cfg = ConfigStore.shared.config
 
-        let askItem = NSMenuItem(title: "唤起 TinyAITool (\(cfg.askHotkey.display))", action: #selector(menuAsk), keyEquivalent: "")
+        let askTitle = cfg.askHotkey.isAssigned ? "唤起 TinyAITool (\(cfg.askHotkey.display))" : "唤起 TinyAITool"
+        let askItem = NSMenuItem(title: askTitle, action: #selector(menuAsk), keyEquivalent: "")
         askItem.target = self
         menu.addItem(askItem)
 
-        let shotItem = NSMenuItem(title: "框选截图提问 (\(cfg.screenshotHotkey.display))", action: #selector(menuScreenshot), keyEquivalent: "")
+        let shotTitle = cfg.screenshotHotkey.isAssigned ? "框选截图提问 (\(cfg.screenshotHotkey.display))" : "框选截图提问"
+        let shotItem = NSMenuItem(title: shotTitle, action: #selector(menuScreenshot), keyEquivalent: "")
         shotItem.target = self
         menu.addItem(shotItem)
 

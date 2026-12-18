@@ -26,6 +26,12 @@ struct HotkeyConfig: Codable, Equatable {
     var keyCode: UInt32
     var modifiers: UInt32
     var display: String
+
+    static let unassigned = HotkeyConfig(keyCode: 0, modifiers: 0, display: "")
+
+    var isAssigned: Bool {
+        modifiers != 0 && !display.isEmpty
+    }
 }
 
 struct AppConfig: Codable, Equatable {
@@ -94,9 +100,9 @@ struct AppConfig: Codable, Equatable {
             ],
             theme: "system",
             systemPrompt: "你是 TinyAITool，一个轻量、精准、高密度的桌面 AI 助手。请默认用简洁清晰的中文直接回答问题，避免空泛寒暄；涉及代码或命令行时给出可直接使用的示例。",
-            askHotkey: HotkeyConfig(keyCode: 49, modifiers: 2048, display: "⌥Space"),
-            screenshotHotkey: HotkeyConfig(keyCode: 1, modifiers: 2560, display: "⌥⇧S"),
-            quickAskHotkey: HotkeyConfig(keyCode: 49, modifiers: 2560, display: "⌥⇧Space")
+            askHotkey: .unassigned,
+            screenshotHotkey: .unassigned,
+            quickAskHotkey: .unassigned
         )
     }
 

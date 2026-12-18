@@ -490,17 +490,33 @@
       var hkCard = document.createElement("div");
       hkCard.className = "settings-card";
       hkCard.innerHTML =
-        '<div class="row-between"><span>划词 / 唤起提问</span><button type="button" class="glass-btn hotkey-btn" data-hk="askHotkey"></button></div>' +
-        '<div class="row-between"><span>框选截图提问</span><button type="button" class="glass-btn hotkey-btn" data-hk="screenshotHotkey"></button></div>' +
-        '<div class="row-between"><span>纯开关浮窗</span><button type="button" class="glass-btn hotkey-btn" data-hk="quickAskHotkey"></button></div>';
+        '<div class="row-between"><span>划词 / 唤起提问</span><div style="display:flex;gap:6px;align-items:center"><button type="button" class="glass-btn hotkey-btn" data-hk="askHotkey"></button><button type="button" class="msg-action hotkey-clear" data-hk-clear="askHotkey">清除</button></div></div>' +
+        '<div class="row-between"><span>框选截图提问</span><div style="display:flex;gap:6px;align-items:center"><button type="button" class="glass-btn hotkey-btn" data-hk="screenshotHotkey"></button><button type="button" class="msg-action hotkey-clear" data-hk-clear="screenshotHotkey">清除</button></div></div>' +
+        '<div class="row-between"><span>纯开关浮窗</span><div style="display:flex;gap:6px;align-items:center"><button type="button" class="glass-btn hotkey-btn" data-hk="quickAskHotkey"></button><button type="button" class="msg-action hotkey-clear" data-hk-clear="quickAskHotkey">清除</button></div></div>';
       body.appendChild(hkCard);
 
       hkCard.querySelectorAll(".hotkey-btn").forEach(function (btn) {
         var field = btn.getAttribute("data-hk");
-        btn.textContent = state.recordingHotkeyField === field ? "请按下组合键…" : cfg[field].display;
+        var hk = cfg[field] || { keyCode: 0, modifiers: 0, display: "" };
+        var assigned = !!(hk.modifiers && hk.display);
+        btn.textContent = state.recordingHotkeyField === field
+          ? "请按下组合键…"
+          : (assigned ? hk.display : "点击录入");
         btn.classList.toggle("is-active", state.recordingHotkeyField === field);
         btn.addEventListener("click", function () {
           state.recordingHotkeyField = state.recordingHotkeyField === field ? null : field;
+          renderSettings();
+        });
+      });
+
+      hkCard.querySelectorAll(".hotkey-clear").forEach(function (clrBtn) {
+        var field = clrBtn.getAttribute("data-hk-clear");
+        var hk = cfg[field] || { keyCode: 0, modifiers: 0, display: "" };
+        var assigned = !!(hk.modifiers && hk.display);
+        clrBtn.classList.toggle("hidden", !assigned);
+        clrBtn.addEventListener("click", function () {
+          cfg[field] = { keyCode: 0, modifiers: 0, display: "" };
+          if (state.recordingHotkeyField === field) state.recordingHotkeyField = null;
           renderSettings();
         });
       });
