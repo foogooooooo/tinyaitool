@@ -207,7 +207,7 @@ struct AppConfig: Codable, Equatable {
             canvasArt: "mint",
             systemPrompt: "你是 TinyAITool，一个轻量、精准、高密度的桌面 AI 助手。请默认用简洁清晰的中文直接回答问题，避免空泛寒暄；涉及代码或命令行时给出可直接使用的示例。",
             askHotkey: .unassigned,
-            screenshotHotkey: .unassigned,
+            screenshotHotkey: HotkeyConfig(keyCode: 1, modifiers: 4096 | 256, display: "⌃⌘S"),
             quickAskHotkey: .unassigned
         )
     }

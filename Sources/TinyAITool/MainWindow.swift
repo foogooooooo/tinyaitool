@@ -11,6 +11,12 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
     var onConfigSaved: ((AppConfig) -> Void)?
     var onTriggerFloatingAsk: (() -> Void)?
     var onTriggerScreenshot: (() -> Void)?
+    /// true = 开始录制（需暂停全局热键），false = 结束录制
+    var onHotkeyRecordingChanged: ((Bool) -> Void)?
+    var hotkeyFailuresProvider: (() -> [String])?
+
+    private var recordMonitor: Any?
+    private var recordingField: String?
 
     init() {
         let rect = NSRect(x: 0, y: 0, width: 860, height: 600)
@@ -101,6 +107,75 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
         sendEvent(name: "configUpdated", payload: cfg)
     }
 
+    func pushHotkeyStatus(failedFields: [String]) {
+        guard isWebReady else { return }
+        sendRawEvent(name: "hotkeyStatus", jsonDict: ["failed": failedFields])
+    }
+
+    // MARK: - Native Hotkey Recording
+
+    private func startHotkeyRecording(field: String) {
+        stopHotkeyRecording(notifyJS: false)
+        recordingField = field
+        onHotkeyRecordingChanged?(true)
+        recordMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self, let field = self.recordingField else { return event }
+            if event.keyCode == 53 { // Esc
+                self.stopHotkeyRecording(notifyJS: true)
+                return nil
+            }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            var mods: UInt32 = 0
+            var display = ""
+            if flags.contains(.control) { mods |= 4096; display += "⌃" }
+            if flags.contains(.option) { mods |= 2048; display += "⌥" }
+            if flags.contains(.shift) { mods |= 512; display += "⇧" }
+            if flags.contains(.command) { mods |= 256; display += "⌘" }
+            // 没有修饰键：吞掉，继续等
+            guard mods != 0 else { return nil }
+            display += Self.keyLabel(for: event.keyCode)
+
+            self.stopHotkeyRecording(notifyJS: false)
+            self.sendRawEvent(name: "hotkeyRecorded", jsonDict: [
+                "field": field,
+                "keyCode": Int(event.keyCode),
+                "modifiers": Int(mods),
+                "display": display
+            ])
+            return nil
+        }
+    }
+
+    private func stopHotkeyRecording(notifyJS: Bool) {
+        if let monitor = recordMonitor {
+            NSEvent.removeMonitor(monitor)
+            recordMonitor = nil
+        }
+        guard recordingField != nil else { return }
+        recordingField = nil
+        onHotkeyRecordingChanged?(false)
+        if notifyJS {
+            sendRawEvent(name: "hotkeyRecordCancelled", jsonDict: [:])
+        }
+    }
+
+    private static let keyLabels: [UInt16: String] = [
+        0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X", 8: "C", 9: "V",
+        11: "B", 12: "Q", 13: "W", 14: "E", 15: "R", 16: "Y", 17: "T",
+        18: "1", 19: "2", 20: "3", 21: "4", 22: "6", 23: "5", 24: "=", 25: "9", 26: "7",
+        27: "-", 28: "8", 29: "0", 30: "]", 31: "O", 32: "U", 33: "[", 34: "I", 35: "P",
+        37: "L", 38: "J", 39: "'", 40: "K", 41: ";", 42: "\\", 43: ",", 44: "/", 45: "N",
+        46: "M", 47: ".", 50: "`",
+        36: "↩", 48: "⇥", 49: "Space", 51: "⌫", 117: "⌦",
+        123: "←", 124: "→", 125: "↓", 126: "↑",
+        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6",
+        98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12"
+    ]
+
+    private static func keyLabel(for keyCode: UInt16) -> String {
+        keyLabels[keyCode] ?? "Key\(keyCode)"
+    }
+
     func pushHistory() {
         guard isWebReady else { return }
         sendEvent(name: "historyUpdated", payload: HistoryStore.shared.items)
@@ -109,6 +184,7 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
     // MARK: - NSWindowDelegate
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        stopHotkeyRecording(notifyJS: true)
         self.orderOut(nil)
         NSApp.setActivationPolicy(.accessory)
         return false
@@ -186,6 +262,14 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
         case "triggerFloatingAsk":
             onTriggerFloatingAsk?()
 
+        case "startHotkeyRecording":
+            if let field = payload["field"] as? String {
+                startHotkeyRecording(field: field)
+            }
+
+        case "stopHotkeyRecording":
+            stopHotkeyRecording(notifyJS: false)
+
         case "triggerScreenshot":
             onTriggerScreenshot?()
 
@@ -223,7 +307,8 @@ final class MainWindow: NSWindow, NSWindowDelegate, WKScriptMessageHandler, WKNa
             "permissions": encodeToDict(perms) ?? [:],
             "history": encodeToDict(HistoryStore.shared.items) ?? [],
             "isInstalledInApplications": Bundle.main.bundlePath.hasPrefix("/Applications/"),
-            "vertexADC": encodeToDict(VertexAuth.shared.detectLocalADC()) ?? [:]
+            "vertexADC": encodeToDict(VertexAuth.shared.detectLocalADC()) ?? [:],
+            "hotkeyFailed": hotkeyFailuresProvider?() ?? []
         ])
     }
 

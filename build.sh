@@ -17,11 +17,23 @@ cp ".build/release/${APP}" "${BUNDLE}/Contents/MacOS/${APP}"
 cp "Resources/Info.plist" "${BUNDLE}/Contents/Info.plist"
 cp -R "Resources/WebUI" "${BUNDLE}/Contents/Resources/WebUI"
 
-echo "▶ Signing (ad-hoc)..."
+# 签名身份：ad-hoc 签名的 designated requirement 绑定 cdhash，每次重建都会让
+# 辅助功能 / 屏幕录制授权失效。优先用钥匙串里的 Apple Development 证书，授权可跨构建保留。
+# 可用 SIGN_IDENTITY="-" 强制 ad-hoc，或指定其他证书名。
+if [[ -z "${SIGN_IDENTITY:-}" ]]; then
+  SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+    | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}')"
+  SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+fi
+if [[ "${SIGN_IDENTITY}" == "-" ]]; then
+  echo "▶ Signing (ad-hoc，重建后需重新授予辅助功能/屏幕录制权限)..."
+else
+  echo "▶ Signing with stable identity..."
+fi
 codesign \
   --force \
   --deep \
-  --sign - \
+  --sign "${SIGN_IDENTITY}" \
   --entitlements "Resources/${APP}.entitlements" \
   "${BUNDLE}"
 

@@ -17,8 +17,20 @@
     fetchOk: null,
     modelFilter: "",
     historyQuery: "",
-    servicesMsg: ""
+    servicesMsg: "",
+    hotkeyFailed: []
   };
+
+  var HOTKEY_NAMES = { askHotkey: "划词 / 唤起提问", screenshotHotkey: "框选截图提问", quickAskHotkey: "纯开关浮窗" };
+
+  function setRecordingField(field) {
+    if (state.recordingHotkeyField && state.recordingHotkeyField !== field) {
+      post("stopHotkeyRecording");
+    }
+    state.recordingHotkeyField = field;
+    if (field) post("startHotkeyRecording", { field: field });
+    else post("stopHotkeyRecording");
+  }
 
   var PROVIDER_PRESETS = [
     {
@@ -144,24 +156,6 @@
     { id: "none", name: "纯净", dot: "#f4f2ec" }
   ];
 
-  var CARBON_KEY_MAP = {
-    Space: 49, Return: 36, Tab: 48, Escape: 53,
-    KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyH: 4, KeyG: 5, KeyZ: 6, KeyX: 7,
-    KeyC: 8, KeyV: 9, KeyB: 11, KeyQ: 12, KeyW: 13, KeyE: 14, KeyR: 15,
-    KeyY: 16, KeyT: 17, Digit1: 18, Digit2: 19, Digit3: 20, Digit4: 21,
-    Digit6: 22, Digit5: 23, Equal: 24, Digit9: 25, Digit7: 26, Minus: 27,
-    Digit8: 28, Digit0: 29, BracketRight: 30, KeyO: 31, KeyU: 32,
-    BracketLeft: 33, KeyI: 34, KeyP: 35, KeyL: 37, KeyJ: 38, Quote: 39,
-    KeyK: 40, Semicolon: 41, Backslash: 42, Comma: 43, Slash: 44,
-    KeyN: 45, KeyM: 46, Period: 47
-  };
-
-  var KEY_LABEL_MAP = {
-    Space: "Space", Return: "↩", Tab: "Tab",
-    BracketLeft: "[", BracketRight: "]", Semicolon: ";", Quote: "'",
-    Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Minus: "-", Equal: "="
-  };
-
   function post(type, payload) {
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mainBridge) {
       window.webkit.messageHandlers.mainBridge.postMessage({ type: type, payload: payload || {} });
@@ -238,7 +232,7 @@
   function switchTab(tab) {
     if (!TAB_TITLES[tab]) tab = "overview";
     state.activeTab = tab;
-    state.recordingHotkeyField = null;
+    if (state.recordingHotkeyField) setRecordingField(null);
     $("mwPageTitle").textContent = TAB_TITLES[tab];
     document.querySelectorAll(".mw-nav-item").forEach(function (btn) {
       btn.classList.toggle("is-active", btn.getAttribute("data-tab") === tab);
@@ -325,7 +319,7 @@
       '<div class="mw-row-between" style="padding-top:6px;border-top:1px solid var(--line)">' +
         '<div><div style="font-size:13px;font-weight:500">右键「服务」菜单</div><div class="mw-card-desc">' +
           (state.isInstalledInApplications
-            ? "已安装至 /Applications，选中文本后右键 →「服务」→「用 TinyAITool 提问 / 翻译」。"
+            ? "已安装至 /Applications，选中文本后右键即可看到「问 AI」（服务较多时在「服务」子菜单里）；也可以按住 ⌃ 再右键直接弹出 AI 菜单。"
             : "当前未从 /Applications 运行，建议执行 ./build.sh --install 以便系统注册右键菜单。") +
         '</div></div>' +
         '<button type="button" class="glass-btn mw-pill-btn" id="ovSvcBtn">刷新右键服务</button>' +
@@ -714,7 +708,7 @@
     card.className = "mw-card";
     card.innerHTML =
       '<div class="mw-card-title">全局快捷键（默认不绑定，按需自行录入）</div>' +
-      '<div class="mw-card-desc">点击按钮后按下任意组合键（需包含 ⌘ / ⌥ / ⌃ / ⇧ 中的至少一个）即可绑定，按 Esc 取消录入。</div>' +
+      '<div class="mw-card-desc">点击按钮后按下任意组合键（需包含 ⌘ / ⌥ / ⌃ / ⇧ 中的至少一个）即可绑定，按 Esc 取消录入。录制期间已绑定的全局快捷键会暂停，避免被吞掉。</div>' +
       '<div class="mw-row-between"><span>划词 / 唤起提问</span><div style="display:flex;gap:8px;align-items:center"><button type="button" class="glass-btn mw-hotkey-btn" data-hk="askHotkey"></button><button type="button" class="mw-danger-link" data-hk-clear="askHotkey">清除</button></div></div>' +
       '<div class="mw-row-between"><span>框选截图提问</span><div style="display:flex;gap:8px;align-items:center"><button type="button" class="glass-btn mw-hotkey-btn" data-hk="screenshotHotkey"></button><button type="button" class="mw-danger-link" data-hk-clear="screenshotHotkey">清除</button></div></div>' +
       '<div class="mw-row-between"><span>纯开关浮窗</span><div style="display:flex;gap:8px;align-items:center"><button type="button" class="glass-btn mw-hotkey-btn" data-hk="quickAskHotkey"></button><button type="button" class="mw-danger-link" data-hk-clear="quickAskHotkey">清除</button></div></div>';
@@ -729,10 +723,20 @@
         : (assigned ? hk.display : "点击录入");
       btn.classList.toggle("is-active", state.recordingHotkeyField === field);
       btn.addEventListener("click", function () {
-        state.recordingHotkeyField = state.recordingHotkeyField === field ? null : field;
+        setRecordingField(state.recordingHotkeyField === field ? null : field);
         renderContent();
       });
     });
+
+    if (state.hotkeyFailed.length) {
+      var warn = document.createElement("div");
+      warn.className = "mw-status-msg is-err";
+      warn.textContent = state.hotkeyFailed.map(function (f) {
+        var hk = cfg[f] || {};
+        return HOTKEY_NAMES[f] + "（" + (hk.display || "?") + "）";
+      }).join("、") + " 注册失败：大概率被其他 App 或系统占用，换一个组合试试。";
+      card.appendChild(warn);
+    }
 
     card.querySelectorAll("[data-hk-clear]").forEach(function (clr) {
       var field = clr.getAttribute("data-hk-clear");
@@ -741,7 +745,7 @@
       clr.classList.toggle("hidden", !assigned);
       clr.addEventListener("click", function () {
         cfg[field] = { keyCode: 0, modifiers: 0, display: "" };
-        if (state.recordingHotkeyField === field) state.recordingHotkeyField = null;
+        if (state.recordingHotkeyField === field) setRecordingField(null);
         saveDraft();
         renderContent();
       });
@@ -753,7 +757,7 @@
       '<div class="mw-row-between">' +
         '<div>' +
           '<div class="mw-card-title">鼠标右键菜单（macOS 服务）</div>' +
-          '<div class="mw-card-desc">在浏览器、PDF、编辑器中选中文本或图片后右键 →「服务」→「用 TinyAITool 提问」或「用 TinyAITool 翻译」。如果菜单里还没看到，可先点右侧刷新，或在系统设置 → 键盘 → 键盘快捷键 → 服务中勾选启用。</div>' +
+          '<div class="mw-card-desc">选中文本或图片后右键 →「问 AI」。系统启用的服务较少时它直接出现在右键一级菜单，较多时会收进「服务」子菜单（可在 系统设置 → 键盘 → 键盘快捷键 → 服务 里关掉不用的服务）。另外：按住 ⌃ 再点右键，会直接弹出 TinyAITool 自己的菜单（问 AI / 快捷指令 / 截图提问），普通右键不受影响，需要辅助功能权限。如果菜单里还没看到，可先点右侧刷新，或在系统设置 → 键盘 → 键盘快捷键 → 服务中勾选启用。</div>' +
         '</div>' +
         '<button type="button" class="glass-btn mw-pill-btn" id="trRefreshSvcBtn">刷新服务</button>' +
       '</div>' +
@@ -968,6 +972,7 @@
           state.vertexADC = payload.vertexADC || state.vertexADC;
           state.history = Array.isArray(payload.history) ? payload.history : [];
           state.isInstalledInApplications = !!payload.isInstalledInApplications;
+          state.hotkeyFailed = Array.isArray(payload.hotkeyFailed) ? payload.hotkeyFailed : [];
           applyThemeAndArt(state.draft);
           renderContent();
           break;
@@ -993,6 +998,29 @@
           state.draft = JSON.parse(JSON.stringify(payload));
           applyThemeAndArt(state.draft);
           renderContent();
+          break;
+
+        case "hotkeyRecorded":
+          if (state.draft && payload && payload.field) {
+            state.draft[payload.field] = {
+              keyCode: payload.keyCode,
+              modifiers: payload.modifiers,
+              display: payload.display
+            };
+            state.recordingHotkeyField = null;
+            saveDraft();
+            renderContent();
+          }
+          break;
+
+        case "hotkeyRecordCancelled":
+          state.recordingHotkeyField = null;
+          renderContent();
+          break;
+
+        case "hotkeyStatus":
+          state.hotkeyFailed = (payload && Array.isArray(payload.failed)) ? payload.failed : [];
+          if (state.activeTab === "triggers") renderContent();
           break;
 
         case "configSaved":
@@ -1051,36 +1079,6 @@
 
     $("mwOpenFloatBtn").addEventListener("click", function () {
       post("triggerFloatingAsk");
-    });
-
-    document.addEventListener("keydown", function (e) {
-      if (state.recordingHotkeyField && state.draft) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.key === "Escape") {
-          state.recordingHotkeyField = null;
-          renderContent();
-          return;
-        }
-        var keyCode = CARBON_KEY_MAP[e.code];
-        if (keyCode === undefined) return;
-        var mods = 0;
-        var parts = [];
-        if (e.ctrlKey) { mods |= 4096; parts.push("⌃"); }
-        if (e.altKey) { mods |= 2048; parts.push("⌥"); }
-        if (e.shiftKey) { mods |= 512; parts.push("⇧"); }
-        if (e.metaKey) { mods |= 256; parts.push("⌘"); }
-        if (mods === 0) return;
-        var label = KEY_LABEL_MAP[e.code] || e.code.replace("Key", "").replace("Digit", "");
-        state.draft[state.recordingHotkeyField] = {
-          keyCode: keyCode,
-          modifiers: mods,
-          display: parts.join("") + label
-        };
-        state.recordingHotkeyField = null;
-        saveDraft();
-        renderContent();
-      }
     });
 
     post("ready");

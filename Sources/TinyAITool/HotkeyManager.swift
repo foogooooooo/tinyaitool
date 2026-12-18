@@ -25,11 +25,32 @@ final class HotkeyManager {
         }
     }
 
-    func reload(config: AppConfig) {
+    /// 注册失败的快捷键字段名（例如被其他 App 占用），供设置页提示
+    private(set) var failedFields: [String] = []
+    private var isSuspended = false
+    private var lastConfig: AppConfig?
+
+    @discardableResult
+    func reload(config: AppConfig) -> [String] {
+        lastConfig = config
         unregisterAll()
-        register(action: .askSelection, hotkey: config.askHotkey)
-        register(action: .screenshot, hotkey: config.screenshotHotkey)
-        register(action: .quickAsk, hotkey: config.quickAskHotkey)
+        failedFields = []
+        guard !isSuspended else { return [] }
+        if !register(action: .askSelection, hotkey: config.askHotkey) { failedFields.append("askHotkey") }
+        if !register(action: .screenshot, hotkey: config.screenshotHotkey) { failedFields.append("screenshotHotkey") }
+        if !register(action: .quickAsk, hotkey: config.quickAskHotkey) { failedFields.append("quickAskHotkey") }
+        return failedFields
+    }
+
+    /// 录制快捷键期间暂停全局热键，否则按下已绑定的组合会被 Carbon 吃掉、录不进去
+    func suspend() {
+        isSuspended = true
+        unregisterAll()
+    }
+
+    func resume() {
+        isSuspended = false
+        if let lastConfig { reload(config: lastConfig) }
     }
 
     private func installHandler() {
@@ -68,8 +89,9 @@ final class HotkeyManager {
         )
     }
 
-    private func register(action: Action, hotkey: HotkeyConfig) {
-        guard hotkey.isAssigned else { return }
+    /// 返回 false 表示已分配但注册失败
+    private func register(action: Action, hotkey: HotkeyConfig) -> Bool {
+        guard hotkey.isAssigned else { return true }
         var ref: EventHotKeyRef?
         let id = EventHotKeyID(signature: signature, id: action.rawValue)
         let status = RegisterEventHotKey(
@@ -82,7 +104,10 @@ final class HotkeyManager {
         )
         if status == noErr {
             hotKeyRefs.append(ref)
+            return true
         }
+        NSLog("TinyAITool: RegisterEventHotKey failed for \(hotkey.display) status=\(status)")
+        return false
     }
 
     private func unregisterAll() {

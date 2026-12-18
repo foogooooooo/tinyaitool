@@ -399,7 +399,7 @@ html, body {
   font-size: 13px;
   line-height: 1.45;
   color: var(--fg);
-  max-height: 92px;
+  max-height: 160px;
   min-height: 20px;
   user-select: text;
 }

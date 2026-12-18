@@ -12,14 +12,6 @@ final class ServicesProvider: NSObject {
         handle(pboard: pboard, autoCommandId: nil)
     }
 
-    @objc func translateSelection(
-        _ pboard: NSPasteboard,
-        userData: String?,
-        error: AutoreleasingUnsafeMutablePointer<NSString?>
-    ) {
-        handle(pboard: pboard, autoCommandId: "translate")
-    }
-
     private func handle(pboard: NSPasteboard, autoCommandId: String?) {
         let sourceApp = NSWorkspace.shared.frontmostApplication?.localizedName
 

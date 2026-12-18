@@ -11,8 +11,37 @@
     isPinned: false,
     webSearchOn: false,
     userScrolledUp: false,
-    rafPending: false
+    rafPending: false,
+    capturedText: ""
   };
+
+  var INPUT_MAX_HEIGHT = 160;
+
+  function autosizeInput() {
+    var input = $("promptInput");
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, INPUT_MAX_HEIGHT) + "px";
+    syncHeight();
+  }
+
+  function takeInputValue() {
+    var input = $("promptInput");
+    if (!input) return "";
+    var val = input.value;
+    input.value = "";
+    input.style.height = "auto";
+    return val;
+  }
+
+  // 选中的文字像粘贴一样直接进输入框，可编辑、回车即发
+  function fillInput(text) {
+    var input = $("promptInput");
+    if (!input) return;
+    input.value = text;
+    autosizeInput();
+    input.scrollTop = 0;
+  }
 
   function post(type, payload) {
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.bridge) {
@@ -213,7 +242,10 @@
   function runCommand(cmd) {
     if (state.isStreaming) return;
     var useWeb = state.webSearchOn || cmd.autoWebSearch;
-    sendPrompt(cmd.prompt, cmd.label, useWeb);
+    // 输入框里已有内容（比如带入的选中文字）时，指令作用在这段内容上
+    var typed = takeInputValue().trim();
+    var prompt = typed ? cmd.prompt + "\n\n---\n" + typed : cmd.prompt;
+    sendPrompt(prompt, cmd.label, useWeb);
   }
 
   function sendPrompt(userInstruction, displayLabel, forceWebSearch) {
@@ -287,6 +319,7 @@
     }
     state.messages = [];
     state.sources = [];
+    state.capturedText = "";
     state.isStreaming = false;
     state.streamBuffer = "";
     state.streamStatus = "idle";
@@ -300,7 +333,11 @@
   function focusInput() {
     var input = $("promptInput");
     if (input) {
-      setTimeout(function () { input.focus(); }, 20);
+      setTimeout(function () {
+        input.focus();
+        var len = input.value.length;
+        input.setSelectionRange(len, len);
+      }, 20);
     }
   }
 
@@ -313,7 +350,7 @@
     var activeProf = state.config && state.config.profiles.find(function (p) {
       return p.id === state.config.activeProfileId;
     });
-    var ctxText = (state.context && state.context.text) ? state.context.text.trim() : "";
+    var ctxText = state.capturedText || ((state.context && state.context.text) ? state.context.text.trim() : "");
     var preview = ctxText ? (ctxText.length > 160 ? ctxText.slice(0, 160) + "…" : ctxText) : null;
 
     post("saveHistory", {
@@ -355,10 +392,22 @@
 
         case "setContext":
           resetConversation();
-          state.context = (payload && (payload.text || payload.imageBase64)) ? payload : null;
+          takeInputValue();
+          var capturedText = (payload && payload.text) ? String(payload.text) : "";
+          state.capturedText = capturedText.trim();
+          if (capturedText.trim()) fillInput(capturedText.trim());
+          // 只有图片留在上下文卡片里，文字已进输入框
+          state.context = (payload && payload.imageBase64) ? {
+            text: null,
+            imageBase64: payload.imageBase64,
+            imageMimeType: payload.imageMimeType,
+            sourceApp: payload.sourceApp,
+            autoCommandId: payload.autoCommandId
+          } : null;
           renderContext();
-          if (state.context && state.context.autoCommandId && state.config) {
-            var cmd = state.config.commands.find(function (c) { return c.id === state.context.autoCommandId; });
+          var autoId = payload && payload.autoCommandId;
+          if (autoId && state.config) {
+            var cmd = state.config.commands.find(function (c) { return c.id === autoId; });
             if (cmd) runCommand(cmd);
           } else {
             focusInput();
@@ -464,20 +513,13 @@
     });
 
     var input = $("promptInput");
-    input.addEventListener("input", function () {
-      input.style.height = "auto";
-      input.style.height = Math.min(input.scrollHeight, 92) + "px";
-      syncHeight();
-    });
+    input.addEventListener("input", autosizeInput);
 
     input.addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         if (!state.isStreaming) {
-          var val = input.value;
-          input.value = "";
-          input.style.height = "auto";
-          sendPrompt(val);
+          sendPrompt(takeInputValue());
         }
       }
     });
@@ -516,10 +558,7 @@
         updateLamp();
         updateComposerButton();
       } else {
-        var val = input.value;
-        input.value = "";
-        input.style.height = "auto";
-        sendPrompt(val);
+        sendPrompt(takeInputValue());
       }
     });
 

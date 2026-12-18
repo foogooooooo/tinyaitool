@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: MainWindow!
     private let hotkeyManager = HotkeyManager()
     private let servicesProvider = ServicesProvider()
+    private let contextClickMonitor = ContextClickMonitor()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupAppMenu()
@@ -15,8 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow = MainWindow()
 
         panel.onConfigSaved = { [weak self] newConfig in
-            self?.hotkeyManager.reload(config: newConfig)
-            self?.mainWindow.pushConfig(newConfig)
+            guard let self else { return }
+            let failed = self.hotkeyManager.reload(config: newConfig)
+            self.mainWindow.pushConfig(newConfig)
+            self.mainWindow.pushHotkeyStatus(failedFields: failed)
         }
         panel.onRequestScreenshot = { [weak self] in
             self?.triggerScreenshotFlow()
@@ -29,8 +32,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         mainWindow.onConfigSaved = { [weak self] newConfig in
-            self?.hotkeyManager.reload(config: newConfig)
-            self?.panel.syncConfig(newConfig)
+            guard let self else { return }
+            let failed = self.hotkeyManager.reload(config: newConfig)
+            self.panel.syncConfig(newConfig)
+            self.mainWindow.pushHotkeyStatus(failedFields: failed)
+        }
+        mainWindow.hotkeyFailuresProvider = { [weak self] in
+            self?.hotkeyManager.failedFields ?? []
+        }
+        mainWindow.onHotkeyRecordingChanged = { [weak self] recording in
+            if recording {
+                self?.hotkeyManager.suspend()
+            } else {
+                self?.hotkeyManager.resume()
+            }
         }
         mainWindow.onTriggerFloatingAsk = { [weak self] in
             self?.panel.showNearCursor(context: nil)
@@ -42,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         setupHotkeys()
         setupServices()
+        setupContextClick()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -182,6 +198,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.servicesProvider = servicesProvider
         NSUpdateDynamicServices()
+    }
+
+    private func setupContextClick() {
+        contextClickMonitor.onAsk = { [weak self] ctx, commandId in
+            var ctx = ctx
+            ctx.autoCommandId = commandId
+            self?.panel.showNearCursor(context: ctx)
+        }
+        contextClickMonitor.onScreenshot = { [weak self] in
+            self?.triggerScreenshotFlow()
+        }
+        contextClickMonitor.start()
     }
 
     private func triggerScreenshotFlow() {
