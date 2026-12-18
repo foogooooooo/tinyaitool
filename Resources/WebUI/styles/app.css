@@ -1,0 +1,549 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  background: transparent;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.shell {
+  width: 100%;
+  max-height: 620px;
+  display: flex;
+  flex-direction: column;
+  background: var(--glass-thick-bg);
+  box-shadow: var(--glass-thick-shadow);
+  border-radius: var(--radius-glass);
+  overflow: hidden;
+}
+
+/* 顶栏：可拖拽区域 */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  cursor: grab;
+  border-bottom: 1px solid var(--line);
+}
+
+.header:active {
+  cursor: grabbing;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.brand-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+  letter-spacing: -0.01em;
+}
+
+.profile-select {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 165px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--fg-2);
+  background: var(--glass-thin-bg);
+  box-shadow: var(--glass-thin-shadow);
+  border: none;
+  border-radius: var(--radius-pill);
+  outline: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.profile-select:hover {
+  color: var(--fg);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.icon-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.icon-pill svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+/* 主内容区 */
+.main-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  overflow: hidden;
+}
+
+/* 捕获的上下文块 */
+.context-card {
+  background: var(--card-block);
+  box-shadow: var(--card-block-edge);
+  border-radius: var(--radius-block);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.context-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.context-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+
+.context-clear {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.context-clear:hover {
+  color: var(--bad);
+  background: var(--slot);
+}
+
+.context-text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fg);
+  max-height: 74px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.context-image-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.context-thumb {
+  max-height: 84px;
+  max-width: 180px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  cursor: zoom-in;
+}
+
+/* 快捷指令胶囊 */
+.commands-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cmd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cmd-shortcut {
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* 对话与回复区 */
+.chat-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.msg-card {
+  background: var(--card-block);
+  box-shadow: var(--card-block-edge);
+  border-radius: var(--radius-block);
+  padding: 10px 12px;
+  animation: msg-fade-in var(--motion-base) var(--motion-ease);
+  user-select: text;
+}
+
+.msg-card.is-user {
+  padding: 7px 10px;
+  background: var(--slot);
+  box-shadow: none;
+  font-size: 12.5px;
+  color: var(--fg-2);
+}
+
+@keyframes msg-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.msg-body {
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--fg);
+  word-break: break-word;
+}
+
+.msg-body p + p {
+  margin-top: 7px;
+}
+
+.msg-body h1, .msg-body h2, .msg-body h3 {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin: 10px 0 4px;
+}
+
+.msg-body ul, .msg-body ol {
+  padding-left: 18px;
+  margin: 6px 0;
+}
+
+.msg-body li + li {
+  margin-top: 3px;
+}
+
+.msg-body blockquote {
+  border-left: 2.5px solid var(--accent);
+  padding-left: 9px;
+  color: var(--fg-2);
+  margin: 6px 0;
+}
+
+.msg-body a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.msg-body a:hover {
+  text-decoration: underline;
+}
+
+.msg-body code {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11.8px;
+  background: var(--code-bg);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+
+.code-block {
+  margin: 8px 0;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--code-bg);
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 9px;
+  font-size: 10.5px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+
+.code-copy {
+  background: transparent;
+  border: none;
+  color: var(--fg-2);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.code-copy:hover {
+  color: var(--accent);
+}
+
+.code-block pre {
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11.8px;
+  line-height: 1.48;
+}
+
+.code-block pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.sources-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+
+.source-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--slot);
+  color: var(--accent);
+  text-decoration: none;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.msg-action {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.msg-action:hover {
+  color: var(--fg);
+  background: var(--slot);
+}
+
+.error-banner {
+  background: rgba(212, 74, 74, 0.12);
+  border: 1px solid rgba(212, 74, 74, 0.28);
+  color: var(--bad);
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  user-select: text;
+}
+
+/* 输入框栏 */
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  background: var(--card-block);
+  box-shadow: var(--lens-edge), var(--card-block-edge);
+  border-radius: 14px;
+  padding: 7px 8px 7px 11px;
+  transition: box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+.composer:focus-within {
+  box-shadow: var(--lens-edge), var(--focus-ring), var(--card-block-edge);
+}
+
+.composer-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  outline: none;
+  resize: none;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--fg);
+  max-height: 92px;
+  min-height: 20px;
+  user-select: text;
+}
+
+.composer-input::placeholder {
+  color: var(--muted);
+}
+
+.send-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform var(--motion-release) var(--motion-spring), opacity var(--motion-fast) var(--motion-ease);
+}
+
+.send-btn:active {
+  transform: scale(0.96);
+}
+
+.send-btn.is-stop {
+  background: var(--bad);
+}
+
+.hint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--muted);
+  padding: 0 2px;
+}
+
+/* 设置视图 */
+.settings-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  max-height: 550px;
+  overflow-y: auto;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.tab-btn {
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.settings-card {
+  background: var(--card-block);
+  box-shadow: var(--card-block-edge);
+  border-radius: var(--radius-block);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.field label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fg-2);
+}
+
+.field input, .field select, .field textarea {
+  width: 100%;
+  padding: 6px 9px;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--fg);
+  background: var(--slot);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+  user-select: text;
+}
+
+.field input:focus, .field select:focus, .field textarea:focus {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.perm-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.perm-badge.is-ok {
+  color: var(--good);
+  background: rgba(46, 163, 74, 0.14);
+}
+
+.perm-badge.is-miss {
+  color: var(--vague);
+  background: rgba(211, 154, 23, 0.14);
+}
+
+.hotkey-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+  font-family: "SF Mono", ui-monospace, monospace;
+  min-width: 100px;
+}
+
+.status-msg {
+  font-size: 11.5px;
+  color: var(--fg-2);
+}
+
+.status-msg.is-ok { color: var(--good); }
+.status-msg.is-err { color: var(--bad); }
+
+.hidden {
+  display: none !important;
+}
