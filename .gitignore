@@ -1,0 +1,24 @@
+# macOS
+.DS_Store
+*.swp
+*~
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+build/
+*.app/
+*.dmg
+
+# Node / Web (if hybrid UI is chosen)
+node_modules/
+dist/
+*.log
