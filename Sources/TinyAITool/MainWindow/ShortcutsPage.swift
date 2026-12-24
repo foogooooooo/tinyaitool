@@ -226,7 +226,7 @@ private struct PlacementSketch: View {
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Theme.accent.opacity(0.10), Theme.accent.opacity(0.22)], startPoint: .top, endPoint: .bottom)
                 Rectangle().fill(Theme.sketch).frame(height: 12)
-                Image(systemName: "sparkles").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.accentInk).position(icon)
+                Image(systemName: "sparkles").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.accentInk).compositingGroup().position(icon)
                 Capsule().fill(Theme.textMuted.opacity(0.3)).frame(width: 14, height: 3).position(x: icon.x + 20, y: 6)
                 Capsule().fill(Theme.textMuted.opacity(0.3)).frame(width: 20, height: 3).position(x: icon.x + 42, y: 6)
                 miniPanel
@@ -287,7 +287,7 @@ private struct ContextMenuSection: View {
                 .help("右键菜单里看不到「问 AI」时点一下")
             }
             RowDivider()
-            SettingsRow("还是看不到？", detail: "到系统的「键盘快捷键 → 服务」里勾上「问 AI」；关掉不用的服务，它就会直接出现在右键菜单第一层") {
+            SettingsRow("还是看不到？", detail: "到系统的「键盘快捷键 → 服务」里勾上「问 AI」；再关掉几个不用的，它就会排到最外层") {
                 Button("去看看") { openKeyboardSettings() }.buttonStyle(CapsuleButtonStyle())
             }
             RowDivider()

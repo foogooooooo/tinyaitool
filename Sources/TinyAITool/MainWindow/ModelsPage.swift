@@ -11,7 +11,7 @@ struct ModelsPage: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "plus").font(.system(size: 11.5, weight: .semibold)).rotationEffect(.degrees(model.isAddingProfile ? 45 : 0))
-                    Text(model.isAddingProfile ? "不加了" : "新增").contentTransition(.opacity)
+                    Text(model.isAddingProfile ? "取消" : "新增").contentTransition(.opacity)
                 }
             }
             .buttonStyle(CapsuleButtonStyle(kind: .tinted))
@@ -20,11 +20,11 @@ struct ModelsPage: View {
             ProfileStrip().staggerIn(0)
             ZStack(alignment: .top) {
                 if model.isAddingProfile {
-                    ProviderPicker(
-                        title: "加一个模型，先选服务商", current: nil,
-                        cancel: { withAnimation(Motion.resolve(Motion.layout)) { model.isAddingProfile = false } }
-                    ) { preset in withAnimation(Motion.resolve(Motion.layout)) { model.addProfile(preset) } }
-                        .transition(.quietFade)
+                    ProviderPicker(title: "加一个模型，先选服务商", current: nil) { preset in
+                        withAnimation(Motion.resolve(Motion.layout)) { model.addProfile(preset) }
+                    }
+                    .contentBlock()
+                    .transition(.quietFade)
                 } else if let profile = model.editingProfile {
                     ProfileEditor(profile: profile)
                         .id(profile.id)
@@ -70,9 +70,10 @@ private struct ProfileStrip: View {
             }
             .scrollIndicators(.never)
             .scrollClipDisabled()
-            .onAppear { scroller.scrollTo(model.editingProfile?.id) }
+            .fadeScrolledEnds(bleed: Metrics.pagePadding)
+            .onAppear { scroller.scrollTo(model.editingProfile?.id, anchor: .center) }
             .onChange(of: model.editingProfileID) { _, id in
-                withAnimation(Motion.resolve(Motion.layout)) { scroller.scrollTo(id) }
+                withAnimation(Motion.resolve(Motion.layout)) { scroller.scrollTo(id, anchor: .center) }
             }
         }
     }
@@ -169,7 +170,8 @@ struct ProfileMenu: View {
 struct ProviderPicker: View {
     var title: String
     var current: String?
-    var cancel: () -> Void
+    /// 外面已经有「取消」时不用再给一个
+    var cancel: (() -> Void)?
     var pick: (ProviderPreset) -> Void
     @State private var hovered: ProviderPreset?
 
@@ -178,8 +180,9 @@ struct ProviderPicker: View {
             HStack {
                 Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.text)
                 Spacer()
-                Button("取消", action: cancel).buttonStyle(CapsuleButtonStyle(height: 25))
+                if let cancel { Button("取消", action: cancel).buttonStyle(CapsuleButtonStyle(height: 25)) }
             }
+            .frame(minHeight: 25)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 8)], spacing: 8) {
                 ForEach(ProviderPreset.all) { preset in
                     ProviderTile(preset: preset, isOn: preset.id == current, hovered: $hovered) { pick(preset) }
@@ -187,12 +190,13 @@ struct ProviderPicker: View {
             }
             Text(note)
                 .font(Theme.caption).foregroundStyle(Theme.textMuted).lineSpacing(1.5)
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .topLeading)
                 .contentTransition(.opacity)
                 .animation(Motion.hoverIn, value: hovered)
         }
-        .padding(Metrics.rowPadding)
-        .contentBlock()
+        .padding(.horizontal, Metrics.rowPadding)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
     }
 
     private var note: String { (hovered ?? ProviderPreset.all.first { $0.id == current })?.note ?? "选好后地址和推荐的模型会自动填上，只要再填一个 Key。" }
@@ -241,7 +245,6 @@ private struct ProfileEditor: View {
                                    cancel: { withAnimation(Motion.resolve(Motion.layout)) { model.isSwitchingProvider = false } }) { next in
                         withAnimation(Motion.resolve(Motion.layout)) { model.switchProvider(profile.id, to: next) }
                     }
-                    .padding(8)
                     .transition(.quietFade)
                 } else {
                     ProviderRow(preset: preset)
@@ -407,7 +410,8 @@ private struct FieldRow<Field: View>: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            RowText(title: title, detail: detail)
+            // 窗口再窄，左边的说明也留够两行以内的宽度
+            RowText(title: title, detail: detail).frame(minWidth: 162, alignment: .leading)
             Spacer(minLength: 0)
             field.frame(minWidth: 220, idealWidth: 372, maxWidth: 372).layoutPriority(1)
         }
@@ -542,7 +546,8 @@ private struct ModelSection: View {
     var body: some View {
         let fetch = model.probes.fetches[profile.id]
         VStack(alignment: .leading, spacing: 0) {
-            FieldRow("用哪个模型", detail: "可以直接输入，也可以从下面选") {
+            let hasChoices = !preset.models.isEmpty || !listed(fetch).isEmpty
+            FieldRow("用哪个模型", detail: hasChoices ? "可以直接输入，也可以从下面选" : "直接输入名称，或者先获取再选") {
                 AutoSaveField(label: "模型", placeholder: "模型名称", value: profile.model, font: Theme.mono(12)) { store($0) }
             }
             VStack(alignment: .leading, spacing: 10) {

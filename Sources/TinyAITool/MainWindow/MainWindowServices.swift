@@ -30,9 +30,13 @@ final class PermissionModel {
         PermissionCenter.shared.request(kind)
     }
 
-    func relaunch() {
+    /// 从「开始」页点的重启，回来还接着那一页做；从小窗点的不用
+    static let resumeKey = "MainWindow.resumeStartPage"
+
+    func relaunch(resumingStartPage: Bool = false) {
         guard !AppEnvironment.isDemo else { return }
         PendingSaves.shared.flush()
+        if resumingStartPage { UserDefaults.standard.set(true, forKey: Self.resumeKey) }
         AppRelauncher.relaunch()
     }
 
@@ -139,7 +143,7 @@ final class ProfileProbeModel {
             let r: (ok: Bool, latencyMs: Int, message: String)
             if AppEnvironment.isDemo {
                 try? await Task.sleep(for: .seconds(1.1))
-                r = p.apiKey.contains("bad") ? (false, 212, "API key not valid. Please pass a valid API key.") : (true, 486, "")
+                r = p.apiKey.contains("bad") ? (false, 212, "API Key 不对或者已经失效，请重新填写。") : (true, 486, "")
             } else {
                 r = await AIClient.shared.testConnection(profile: p)
             }

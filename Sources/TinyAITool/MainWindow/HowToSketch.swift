@@ -85,6 +85,7 @@ private struct MenuBarSketch: View, Animatable {
                 Spacer()
                 Bar(width: 7)
                 Image(systemName: "sparkles").font(.system(size: 7.5, weight: .bold)).foregroundStyle(Theme.accentInk)
+                    .compositingGroup()
                     .scaleEffect(1 + 0.35 * sin(.pi * part(t, 0.02, 0.3)))
                 Bar(width: 7)
                 Bar(width: 12)

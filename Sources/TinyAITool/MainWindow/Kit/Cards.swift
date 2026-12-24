@@ -51,6 +51,44 @@ extension View {
     }
 }
 
+/// 横着滚的一排：还有没露出来的那一侧渐渐淡掉，滚到头的那一侧完整显示
+private struct FadeScrolledEnds: ViewModifier {
+    /// 内容能画到容器外面多远
+    let bleed: CGFloat
+    @State private var hidden = Ends()
+
+    private struct Ends: Equatable {
+        var leading = false
+        var trailing = false
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Ends.self) { g in
+                Ends(leading: g.visibleRect.minX > 1, trailing: g.visibleRect.maxX < g.contentSize.width - 1)
+            } action: { _, now in hidden = now }
+            .mask {
+                HStack(spacing: 0) {
+                    fade(hidden.leading, from: .leading, to: .trailing)
+                    Color.black
+                    fade(hidden.trailing, from: .trailing, to: .leading)
+                }
+                .padding(.horizontal, -bleed)
+                // 上下留出影子和拖动时抬起来的余地
+                .padding(.vertical, -28)
+                .animation(Motion.hoverOut, value: hidden)
+            }
+    }
+
+    private func fade(_ on: Bool, from: UnitPoint, to: UnitPoint) -> some View {
+        LinearGradient(colors: [.black.opacity(on ? 0 : 1), .black], startPoint: from, endPoint: to).frame(width: bleed + 20)
+    }
+}
+
+extension View {
+    func fadeScrolledEnds(bleed: CGFloat) -> some View { modifier(FadeScrolledEnds(bleed: bleed)) }
+}
+
 extension SettingsPage where Accessory == EmptyView {
     init(title: String, @ViewBuilder content: () -> Content) {
         self.init(title: title, accessory: { EmptyView() }, content: content)

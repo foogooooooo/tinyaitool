@@ -73,11 +73,8 @@ private struct Sidebar: View {
 
     private var brand: some View {
         HStack(spacing: 9) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.accentInk)
-                .frame(width: 30, height: 30)
-                .background { LensGlass(shape: RoundedRectangle(cornerRadius: 9, style: .continuous)) }
+            AppIconImage(size: 30)
+                .shadow(color: Theme.shadow.opacity(0.6), radius: 3, x: 0.5, y: 1.5)
             VStack(alignment: .leading, spacing: 1) {
                 Text("TinyAITool").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
                 Text(modelLine).font(.system(size: 10.5)).foregroundStyle(Theme.textMuted).lineLimit(1).truncationMode(.middle)
@@ -108,9 +105,7 @@ private struct Sidebar: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
-        // 打开窗口、换页后都先停在侧栏上，输入框不自己抢光标
-        .onAppear { focused = true }
-        .onChange(of: model.page) { focused = true }
+        .onChange(of: model.sidebarFocusRequest) { focused = true }
         .onMoveCommand { dir in
             if dir == .up { model.step(-1) } else if dir == .down { model.step(1) }
         }

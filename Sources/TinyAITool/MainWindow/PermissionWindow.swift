@@ -11,6 +11,8 @@ final class PermissionWindowController: NSObject {
     static let suppressKey = "PermissionGuide.suppressLaunchCheck"
 
     let state = PermissionCardState()
+    /// 主界面正开在「开始」页时，启动提醒就不重复弹了
+    var isCoveredByStartPage: () -> Bool = { false }
     private var panel: PermissionPanel?
     var demoPanel: NSPanel? { AppEnvironment.isDemo ? panel : nil }
     private var closing: Task<Void, Never>?
@@ -23,7 +25,7 @@ final class PermissionWindowController: NSObject {
         // 等顶栏图标就位再出来
         Task {
             try? await Task.sleep(for: .seconds(0.8))
-            guard !PermissionModel.shared.allGranted, !state.isShown else { return }
+            guard !PermissionModel.shared.allGranted, !state.isShown, !isCoveredByStartPage() else { return }
             present(reason: nil, highlight: nil, offersSuppress: true)
         }
     }
@@ -279,6 +281,6 @@ private struct PermissionRow: View {
 
     private func hint(_ granted: Bool) -> String {
         guard waiting(granted) else { return kind.usage }
-        return permissions.needsRelaunch(kind) ? "开关打开后，重启一次才生效" : "打开 TinyAITool 的开关，这里会自动打勾"
+        return permissions.needsRelaunch(kind) ? "打开开关后，要重启" : "打开它的开关，这里自动打勾"
     }
 }

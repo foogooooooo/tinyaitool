@@ -22,13 +22,17 @@ enum SetupStep: String, CaseIterable, Identifiable {
 
 struct StartPage: View {
     @Environment(MainWindowModel.self) private var model
+    /// 还没弄好的人才需要看介绍；这次打开期间不中途撤掉，免得整页往上跳
+    @State private var welcoming = false
 
     var body: some View {
         SettingsPage(title: MainPage.start.title) {
-            SetupCard().staggerIn(0)
-            HowToSection().staggerIn(1)
-            LoginItemRow().staggerIn(2)
+            if welcoming { WelcomeHero().staggerIn(0).transition(.quietFade) }
+            SetupCard().staggerIn(1)
+            HowToSection().staggerIn(2)
+            LoginItemRow().staggerIn(3)
         }
+        .onAppear { welcoming = !SetupStep.remaining(model).isEmpty }
     }
 }
 
@@ -43,6 +47,35 @@ private struct SetupCard: View {
     var body: some View {
         let left = SetupStep.remaining(model)
         let folded = (collapsed ?? left.isEmpty) && !reopened
+        VStack(alignment: .leading, spacing: 8) {
+            card(left: left, folded: folded)
+            if !model.permissions.allGranted {
+                Text("两个权限只在你提问的那一刻才用：按下快捷键、点右键或框选时。先不开也行，点顶栏图标直接打字就能问。")
+                    .font(Theme.caption).foregroundStyle(Theme.textMuted).lineSpacing(1.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                    .transition(.quietFade)
+            }
+        }
+        .animation(Motion.resolve(Motion.layout), value: folded)
+        .animation(Motion.resolve(Motion.layout), value: left)
+        .animation(Motion.resolve(Motion.layout), value: model.permissions.requested)
+        .onAppear { if collapsed == nil { collapsed = left.isEmpty } }
+        .onChange(of: left.isEmpty) { _, allDone in
+            guard allDone else {
+                collapsed = false
+                reopened = false
+                return
+            }
+            // 等最后一个勾画完再收
+            Task {
+                try? await Task.sleep(for: .milliseconds(900))
+                if SetupStep.remaining(model).isEmpty { collapsed = true }
+            }
+        }
+    }
+
+    private func card(left: [SetupStep], folded: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             header(left: left.count, folded: folded)
             if !folded {
@@ -57,21 +90,6 @@ private struct SetupCard: View {
         }
         .clipShape(.rect(cornerRadius: Theme.radiusBlock, style: .continuous))
         .contentBlock()
-        .animation(Motion.resolve(Motion.layout), value: folded)
-        .animation(Motion.resolve(Motion.layout), value: left)
-        .onAppear { if collapsed == nil { collapsed = left.isEmpty } }
-        .onChange(of: left.isEmpty) { _, allDone in
-            guard allDone else {
-                collapsed = false
-                reopened = false
-                return
-            }
-            // 等最后一个勾画完再收
-            Task {
-                try? await Task.sleep(for: .milliseconds(900))
-                if SetupStep.remaining(model).isEmpty { collapsed = true }
-            }
-        }
     }
 
     private func header(left: Int, folded: Bool) -> some View {
@@ -131,6 +149,26 @@ private struct StepRow: View {
     @Environment(MainWindowModel.self) private var model
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row
+            if let kind = waitingFor {
+                PermissionGuide(kind: kind)
+                    .padding(.leading, 48)
+                    .padding(.trailing, Metrics.rowPadding)
+                    .padding(.bottom, 12)
+                    .transition(.quietFade)
+            }
+        }
+    }
+
+    /// 已经去过系统设置、还没打开成功的那个权限
+    private var waitingFor: PermissionKind? {
+        let kind: PermissionKind? = step == .accessibility ? .accessibility : step == .screenCapture ? .screenCapture : nil
+        guard let kind, !done, model.permissions.requested.contains(kind) else { return nil }
+        return kind
+    }
+
+    private var row: some View {
         HStack(spacing: 12) {
             DrawnCheck(done: done, size: 20).frame(width: 22)
             RowText(title: title, detail: detail.text, detailColor: detail.color)
@@ -171,7 +209,7 @@ private struct StepRow: View {
             default: return ("\(p.name) 已经填好，试一下能不能连上", muted)
             }
         case .accessibility:
-            if !done, model.permissions.requested.contains(.accessibility) { return ("在系统设置里打开 TinyAITool 的开关，这里会自动打勾", Theme.accentInk) }
+            if !done, model.permissions.requested.contains(.accessibility) { return ("等你在系统设置里打开开关…", Theme.accentInk) }
             return ("用来\(PermissionKind.accessibility.usage)", muted)
         case .screenCapture:
             if model.permissions.needsRelaunch(.screenCapture) { return ("开关打开后，重启一次才生效", Theme.accentInk) }
@@ -209,7 +247,7 @@ private struct StepRow: View {
             Button(model.permissions.requested.contains(kind) ? "再去看看" : "去打开") { model.permissions.request(kind) }
                 .buttonStyle(CapsuleButtonStyle(kind: model.permissions.needsRelaunch(kind) ? .plain : .tinted))
             if model.permissions.needsRelaunch(kind) {
-                Button("重启生效") { model.permissions.relaunch() }.buttonStyle(CapsuleButtonStyle(kind: .tinted))
+                Button("重启生效") { model.permissions.relaunch(resumingStartPage: true) }.buttonStyle(CapsuleButtonStyle(kind: .tinted))
             }
         }
     }
@@ -229,16 +267,18 @@ private struct HowToSection: View {
             RowDivider(inset: 118)
             row(.selection, "选中文字，右键「问 AI」", "选中的内容直接带进浮窗，图片也可以", keys: c.askHotkey) { EmptyView() }
             RowDivider(inset: 118)
-            row(.controlClick, "按住 ⌃ 点右键", "就地选一个快捷指令，比如「\(c.commands.first?.label ?? "翻译一下")」", keys: nil) { EmptyView() }
+            row(.controlClick, "按住 ⌃ 点右键", "就地选一个快捷指令，比如「\(c.commands.first?.label ?? "翻译一下")」", keys: nil, needs: .accessibility) { EmptyView() }
             RowDivider(inset: 118)
-            row(.screenshot, "框一块屏幕来问", "看不懂的图、复制不了的字，截下来直接问", keys: c.screenshotHotkey) {
+            row(.screenshot, "框一块屏幕来问", "看不懂的图、复制不了的字，截下来直接问", keys: c.screenshotHotkey, needs: .screenCapture) {
                 Button("试一下") { model.actions.startScreenshot() }.buttonStyle(CapsuleButtonStyle())
             }
         }
     }
 
-    private func row<B: View>(_ sketch: HowToSketch.Kind, _ title: String, _ detail: String, keys: HotkeyConfig?, @ViewBuilder button: () -> B) -> some View {
-        HowToRow(kind: sketch, title: title, detail: detail, keys: keys, trailing: button())
+    private func row<B: View>(_ sketch: HowToSketch.Kind, _ title: String, _ detail: String, keys: HotkeyConfig?, needs: PermissionKind? = nil,
+                              @ViewBuilder button: () -> B) -> some View {
+        HowToRow(kind: sketch, title: title, detail: detail, keys: keys, missing: needs.flatMap { model.permissions.has($0) ? nil : $0 },
+                 setHotkey: { model.go(.shortcuts) }, trailing: button())
     }
 }
 
@@ -247,6 +287,9 @@ private struct HowToRow<Trailing: View>: View {
     let title: String
     let detail: String
     let keys: HotkeyConfig?
+    /// 还没打开的权限：先不给按钮，说清要先做哪一步
+    let missing: PermissionKind?
+    let setHotkey: () -> Void
     let trailing: Trailing
     @State private var playing = false
 
@@ -255,9 +298,19 @@ private struct HowToRow<Trailing: View>: View {
             HowToSketch(kind: kind, playing: playing)
             RowText(title: title, detail: detail)
             Spacer(minLength: 12)
-            if let keys, keys.isAssigned { KeyCaps(display: keys.display) }
-            trailing
+            if let missing {
+                StatusTag(text: "先打开「\(missing.title)」", symbol: "lock.fill", color: Theme.warning).transition(.opacity)
+            } else {
+                HStack(spacing: 12) {
+                    if let keys {
+                        if keys.isAssigned { KeyCaps(display: keys.display) } else { EmptyKeySlot(action: setHotkey) }
+                    }
+                    trailing
+                }
+                .transition(.opacity)
+            }
         }
+        .animation(Motion.resolve(Motion.content), value: missing)
         .padding(.leading, 12)
         .padding(.trailing, Metrics.rowPadding)
         .padding(.vertical, 10)

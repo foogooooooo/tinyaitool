@@ -29,10 +29,12 @@ struct HistoryPage: View {
 
     @ViewBuilder private var content: some View {
         if model.history.total == 0 {
-            EmptyHint(symbol: "bubble.left.and.bubble.right", title: "还没有对话", detail: "在浮窗里问过的都会留在这里，随时能翻出来接着问。") {
+            EmptyHint(symbol: "bubble.left.and.bubble.right", title: "还没有对话", detail: "问过的都会留在这里，随时翻出来接着问。") {
                 Button("打开浮窗问一句") { model.actions.openPanel() }.buttonStyle(CapsuleButtonStyle(kind: .tinted))
             }
             .contentBlock()
+            .padding(.horizontal, Metrics.pagePadding - 12)
+            .padding(.bottom, 12)
             .staggerIn(0)
         } else {
             HStack(spacing: 10) {
@@ -225,7 +227,11 @@ private struct DetailHeader: View {
                     .help("在浮窗里继续这段对话")
             }
             HStack(spacing: 2) {
-                Text(meta).font(.system(size: 11)).foregroundStyle(Theme.textMuted).lineLimit(1).truncationMode(.middle)
+                // 窄了先省掉模型名，不把一句话拦腰截断
+                ViewThatFits(in: .horizontal) {
+                    ForEach(metaChoices, id: \.self) { Text($0).lineLimit(1) }
+                }
+                .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
                 Spacer(minLength: 10)
                 GlassIconButton(symbol: conversation.isPinned ? "pin.fill" : "pin", help: conversation.isPinned ? "取消钉住" : "钉住，一直排在最前面", isOn: conversation.isPinned, size: 26, symbolSize: 12) {
                     history.setPinned(!conversation.isPinned, conversation.id)
@@ -241,10 +247,12 @@ private struct DetailHeader: View {
         .padding(.bottom, 8)
     }
 
-    private var meta: String {
+    private var metaChoices: [String] {
         let asked = conversation.messages.filter { $0.role == .user }.count
-        let names = conversation.messages.compactMap(\.modelName)
-        return ([HistoryGroup.timeLabel(conversation.updatedAt), "\(asked) 个问题"] + (names.last.map { [$0] } ?? [])).joined(separator: " · ")
+        let time = HistoryGroup.timeLabel(conversation.updatedAt)
+        let short = "\(time) · \(asked) 个问题"
+        guard let name = conversation.messages.compactMap(\.modelName).last else { return [short, time] }
+        return ["\(short) · \(name)", short, time]
     }
 
     private func finish() {

@@ -15,16 +15,29 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         ConfigStore.shared.observe { [weak self] old, new in
             if old.theme != new.theme { self?.applyTheme(new.theme) }
         }
+        resumeIfNeeded()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { PendingSaves.shared.flush() }
         }
+    }
+
+    /// 为了让屏幕录制生效而重启的：回到「开始」页接着做
+    private func resumeIfNeeded() {
+        guard !AppEnvironment.isDemo, !AppEnvironment.isRunningTests, UserDefaults.standard.bool(forKey: PermissionModel.resumeKey) else { return }
+        UserDefaults.standard.removeObject(forKey: PermissionModel.resumeKey)
+        DispatchQueue.main.async { [weak self] in self?.show(page: .start) }
     }
 
     func show(page: MainPage? = nil) {
         let window = window ?? makeWindow()
         self.window = window
         if let page { model.go(page) }
-        if !window.isVisible { model.windowShown() }
+        // 「开始」页自己会讲权限，不用小窗再弹一次
+        PermissionWindowController.shared.isCoveredByStartPage = { [weak self] in self?.window?.isVisible == true && self?.model.page == .start }
+        if !window.isVisible {
+            model.windowShown()
+            model.focusSidebar()
+        }
 
         guard !AppEnvironment.isDemo else {
             DemoHarness.present(window)
@@ -117,8 +130,8 @@ final class MainWindow: NSWindow {
                 return true
             }
             if event.charactersIgnoringModifiers == "f" {
-                model.go(.history)
                 model.history.wantsSearchFocus = true
+                model.go(.history)
                 return true
             }
         }

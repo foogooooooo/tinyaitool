@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // 演示场景：假数据、不联网、不碰权限。`scripts/scene.sh mw-start 2 <输出目录> light`
-// 环境变量：`TINYAI_DEMO_SIZE=760x540` 改窗口大小；`TINYAI_SNAPSHOT=<png>` 不上屏，直接把画面离屏存成图。
+// 环境变量：`TINYAI_DEMO_SIZE=760x540` 改窗口大小；`TINYAI_WINDOW_SHOT=<png>` 不上屏，直接把画面离屏存成图。
 
 @MainActor
 func registerMainWindowScenes() {
@@ -42,13 +42,23 @@ func registerMainWindowScenes() {
         }
     }
 
+    // 第一次打开：什么都没做
+    page("mw-start-first", .start) { m in
+        m.permissions.fake(granted: [])
+        m.mutate { c in
+            for i in c.profiles.indices { c.profiles[i].apiKey = "" }
+            c.quickAskHotkey = .unassigned
+            c.askHotkey = .unassigned
+        }
+    }
+
     page("mw-models", .models) { m in MainWindowDemo.passModel(m, shown: true) }
     page("mw-models-list", .models) { m in if let p = m.config.activeProfile { m.probes.fakeFetched(p) } }
     page("mw-models-vertex", .models) { m in m.editingProfileID = "vertex" }
     page("mw-models-local", .models) { m in m.editingProfileID = "ollama" }
     page("mw-models-error", .models) { m in
         m.editingProfileID = "relay"
-        if let p = m.config.profiles.first(where: { $0.id == "relay" }) { m.probes.fakeFailed(p, "API key not valid. Please pass a valid API key.") }
+        if let p = m.config.profiles.first(where: { $0.id == "relay" }) { m.probes.fakeFailed(p, "API Key 不对或者已经失效，请重新填写。") }
     }
     page("mw-models-add", .models) { m in m.isAddingProfile = true }
     page("mw-models-switch", .models) { m in m.isSwitchingProvider = true }
@@ -71,7 +81,7 @@ func registerMainWindowScenes() {
     page("mw-shortcuts-record", .shortcuts) { m in
         m.fakeRecording = (.askSelection, "⌃⌥")
         m.fakeFailed = [.screenshot]
-        m.hotkeyProblem = (.togglePanel, "⌃⌘S 已经给「截图提问」用了，换一个组合")
+        MainWindowDemo.steps([(0.1, { m.hotkeyProblem = (.togglePanel, "⌃⌘S 已经给「截图提问」用了，换一个组合") })])
     }
     // 录制：按住 ⌃、再按 ⌘、最后一个键落下
     page("mw-shortcuts-flow", .shortcuts) { m in
@@ -100,7 +110,7 @@ func registerMainWindowScenes() {
 
     page("mw-history", .history)
     page("mw-history-search", .history) { m in m.history.query = "Swift" }
-    page("mw-history-none", .history) { m in m.history.fakeNoResults("量子纠缠") }
+    page("mw-history-none", .history) { m in MainWindowDemo.steps([(0.3, { m.history.fakeNoResults("量子纠缠") })]) }
     page("mw-history-empty", .history) { m in m.history.removeAll() }
 
     page("mw-appearance", .appearance)
@@ -161,7 +171,7 @@ func registerMainWindowScenes() {
 
 @MainActor
 enum MainWindowDemo {
-    static let isSnapshot = ProcessInfo.processInfo.environment["TINYAI_SNAPSHOT"] != nil
+    static let isSnapshot = ProcessInfo.processInfo.environment["TINYAI_WINDOW_SHOT"] != nil
 
     static func steps(_ list: [(Double, () -> Void)]) {
         for (delay, run) in list { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { run() } }
@@ -185,8 +195,8 @@ enum MainWindowDemo {
 
     /// 屏幕录不了时用：离屏把整窗画成 2x 图。系统玻璃离屏画不出来，只能看布局和文字。
     static func snapshotIfAsked(_ window: NSWindow, under: AnyView) {
-        guard let path = ProcessInfo.processInfo.environment["TINYAI_SNAPSHOT"] else { return }
-        let wait = Double(ProcessInfo.processInfo.environment["TINYAI_SNAPSHOT_AT"] ?? "") ?? 1.4
+        guard let path = ProcessInfo.processInfo.environment["TINYAI_WINDOW_SHOT"] else { return }
+        let wait = Double(ProcessInfo.processInfo.environment["TINYAI_WINDOW_SHOT_AT"] ?? "") ?? 1.4
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
             guard let view = window.contentView else { exit(3) }
             view.layoutSubtreeIfNeeded()

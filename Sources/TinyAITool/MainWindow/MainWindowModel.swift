@@ -78,6 +78,10 @@ final class MainWindowModel {
     private(set) var localLogin = VertexADCStatus(adcExists: false, adcType: nil, detectedProject: nil, adcPath: "")
 
     // 快捷键页
+    /// 变一次就把键盘焦点收回侧栏：打开窗口、换页后输入框不自己抢光标
+    private(set) var sidebarFocusRequest = 0
+    func focusSidebar() { DispatchQueue.main.async { self.sidebarFocusRequest += 1 } }
+
     var hotkeyProblem: (action: HotkeyAction, text: String)?
     /// 刚录好的那个，键帽落下来一次
     var hotkeyLanded: (action: HotkeyAction, token: Int)?
@@ -112,6 +116,7 @@ final class MainWindowModel {
         syncWatching()
         if to == .models { refreshLocalLogin() }
         if to == .history { history.refresh() }
+        if !history.wantsSearchFocus { focusSidebar() }
     }
 
     func step(_ delta: Int) {
@@ -332,17 +337,25 @@ final class MainWindowModel {
         guard servicesState != .running else { return }
         servicesState = .running
         Task {
+            var ok = true
             if AppEnvironment.isDemo {
                 try? await Task.sleep(for: .seconds(0.8))
             } else {
                 NSUpdateDynamicServices()
-                await Task.detached(priority: .utility) {
+                ok = await Task.detached(priority: .utility) {
                     let proc = Process()
                     proc.executableURL = URL(fileURLWithPath: "/System/Library/CoreServices/pbs")
                     proc.arguments = ["-update"]
-                    try? proc.run()
+                    // 没启动成功就不能等它结束，否则会直接崩
+                    do { try proc.run() } catch { return false }
                     proc.waitUntilExit()
+                    return true
                 }.value
+            }
+            guard ok else {
+                servicesState = .idle
+                show(ToastItem(text: "没刷新成功，注销再登录一次就会更新", symbol: "exclamationmark.triangle", tone: .bad))
+                return
             }
             servicesState = .done
             try? await Task.sleep(for: .seconds(2.5))
