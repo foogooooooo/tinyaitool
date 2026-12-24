@@ -31,7 +31,7 @@ struct PopoverLayer: View {
                     CommandsPopover()
                         .frame(width: min(340, a.width))
                         .fixedSize(horizontal: false, vertical: true)
-                        .modifier(AboveAnchor(anchor: a, estimated: CGFloat(min(7, panel.config.config.commands.count)) * 43 + 12))
+                        .modifier(AboveAnchor(anchor: a, estimated: CommandsPopover.listHeight(panel.config.config.commands.count) + 12))
                 case nil:
                     EmptyView()
                 }
@@ -110,7 +110,10 @@ private struct PopoverRow<Content: View>: View {
                     .matchedGeometryEffect(id: "selection", in: space)
             }
         }
-        .onHover { if $0 { panel.ui.selection = index } }
+        .onHover {
+            // 键盘选择带着列表滚动时，行会从停着的鼠标下面经过，这不算鼠标在选
+            if $0, NSEvent.mouseLocation != panel.ui.mouseAtKeyPress { panel.ui.selection = index }
+        }
     }
 }
 
@@ -163,26 +166,42 @@ private struct ModelsPopover: View {
 }
 
 private struct CommandsPopover: View {
+    /// 最多完整露出 7 条；更多时多露半条，看得出下面还有
+    static func listHeight(_ count: Int) -> CGFloat {
+        count > 7 ? 7.5 * 43 : max(0, CGFloat(count) * 43 - 1)
+    }
+
     @Environment(PanelContext.self) private var panel
     @Namespace private var space
 
     var body: some View {
         let matches = panel.slashMatches
         PopoverBox {
-            VStack(spacing: 1) {
-                ForEach(Array(matches.prefix(7).enumerated()), id: \.element.id) { i, command in
-                    PopoverRow(index: i, space: space, height: 42) {
-                        panel.choose(command)
-                    } content: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(command.label).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
-                            Text(command.prompt).font(.system(size: 11)).foregroundStyle(Theme.textMuted)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 1) {
+                        ForEach(Array(matches.enumerated()), id: \.element.id) { i, command in
+                            PopoverRow(index: i, space: space, height: 42) {
+                                panel.choose(command)
+                            } content: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(command.label).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                                    Text(command.prompt).font(.system(size: 11)).foregroundStyle(Theme.textMuted)
+                                }
+                                .lineLimit(1)
+                            }
+                            .id(command.id)
                         }
-                        .lineLimit(1)
                     }
+                    .slidingSelection(panel.ui.selection)
+                }
+                .scrollIndicators(.automatic)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: Self.listHeight(matches.count))
+                .onChange(of: panel.ui.selection) { _, i in
+                    if matches.indices.contains(i) { proxy.scrollTo(matches[i].id) }
                 }
             }
-            .slidingSelection(panel.ui.selection)
         }
     }
 }

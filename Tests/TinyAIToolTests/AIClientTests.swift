@@ -66,6 +66,16 @@ import Testing
         #expect(server.requests.first?.header("Authorization") == nil)
     }
 
+    /// 设置页说可以留空的接口，真的能不带 Key 发出去
+    @Test(arguments: ["http://mac.local:11434/v1", "http://192.168.1.8:8000/v1"]) func customServerWorksWithoutKey(base: String) async {
+        let server = StubServer { _, _ in [.send(Sample.openAI("好", finish: "stop"))] }
+        let profile = Sample.profile(.openai, key: "", base: base)
+        #expect(ProfileOps.missingField(profile, hasLocalLogin: false) == nil)
+        let out = await server.client().collect(Sample.request(profile))
+        #expect(out.text == "好" && out.failure == nil)
+        #expect(server.requests.first?.header("Authorization") == nil)
+    }
+
     @Test func vertexKeyModeUsesPublisherURL() async {
         let server = StubServer { _, _ in [.send(Sample.gemini("好", finish: "STOP"))] }
         var profile = Sample.profile(.vertex)
@@ -86,7 +96,7 @@ import Testing
             await client.collect(Sample.request(profile, messages)).failure
         }
         #expect(await failure(Sample.profile(.gemini, key: "  "))?.recovery == .openModelSettings)
-        #expect(await failure(Sample.profile(.openai, key: ""))?.message == "还没填 API Key。")
+        #expect(await failure(Sample.profile(.openai, key: "", base: "https://api.openai.com/v1"))?.message == "还没填 API Key。")
         #expect(await failure(Sample.profile(.openai, model: " "))?.message == "还没选模型。")
         #expect(await failure(Sample.profile(.openai, base: "api.openai.com/v1"))?.recovery == .openModelSettings)
         #expect(await failure(Sample.profile(.openai, base: ""))?.recovery == .openModelSettings)
@@ -263,8 +273,8 @@ import Testing
 
     @Test func defaultLimitsMatchTheSpec() {
         let limits = StreamWatchdog.Limits()
-        #expect(limits.firstByte == .seconds(45) && limits.idle == .seconds(30))
-        #expect(AIError(.firstByteTimeout(seconds: 45)).message.contains("45 秒"))
+        #expect(limits.firstByte == .seconds(120) && limits.idle == .seconds(30))
+        #expect(AIError(.firstByteTimeout(seconds: 120)).message.contains("120 秒"))
         #expect(AIError(.idleTimeout(seconds: 30)).message.contains("30 秒"))
     }
 
@@ -332,7 +342,7 @@ import Testing
         #expect(good.ok && good.message.hasPrefix("连接成功"))
         #expect(ok.requests.first?.json["max_tokens"] as? Int == 16)
         #expect(ok.requests.first?.json["stream"] as? Bool == false)
-        #expect(await ok.client().testConnection(profile: Sample.profile(.openai, key: "")).message.contains("API Key"))
+        #expect(await ok.client().testConnection(profile: Sample.profile(.openai, key: "", base: "https://api.openai.com/v1")).message.contains("API Key"))
 
         let gemini = StubServer { _, _ in [.send(#"{"candidates":[{"finishReason":"MAX_TOKENS"}]}"#)] }
         #expect(await gemini.client().testConnection(profile: Sample.profile(.gemini)).ok)

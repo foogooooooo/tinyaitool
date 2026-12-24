@@ -382,6 +382,12 @@ struct CapturedContext: Equatable, Sendable {
 struct CitationSource: Codable, Equatable, Hashable, Sendable {
     var title: String
     var url: String
+
+    /// 地址来自服务端，只打开网页，不碰本地文件和别的 App
+    var webURL: URL? {
+        guard let u = URL(string: url), ["http", "https"].contains(u.scheme?.lowercased()) else { return nil }
+        return u
+    }
 }
 
 struct PermissionStatus: Codable, Equatable, Sendable {

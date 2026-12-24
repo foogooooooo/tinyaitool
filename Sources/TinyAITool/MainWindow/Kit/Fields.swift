@@ -65,7 +65,7 @@ struct FieldChrome: ViewModifier {
     }
 }
 
-/// 单行输入：停手或失焦就存；没存上退回原来的字
+/// 单行输入：停手或失焦就存。还在输入时不改框里的字，失焦后才换成真正存下的值
 struct AutoSaveField<Accessory: View>: View {
     var label: String
     var placeholder: String
@@ -107,13 +107,27 @@ struct AutoSaveField<Accessory: View>: View {
             text = value
             if autofocus { focused = true }
         }
-        .onChange(of: value) { _, new in if !saver.isPending { text = new } }
+        .onChange(of: value) { _, new in
+            guard !saver.isPending else { return }
+            // 自己刚存下的、只是去掉了首尾空格：等失焦再换，免得吃掉正在打的空格
+            if focused, new == text.trimmed { return }
+            text = new
+        }
         .onChange(of: text) { _, new in
             guard new != value else { saver.cancel(); return }
-            saver.schedule { if !save(new) { text = value } }
+            saver.schedule { commit(new) }
         }
-        .onChange(of: focused) { _, on in if !on { saver.flush() } }
+        .onChange(of: focused) { _, on in
+            guard !on else { return }
+            if saver.isPending { saver.flush() } else { text = value }
+        }
         .onDisappear { saver.flush() }
+    }
+
+    private func commit(_ new: String) {
+        let saved = save(new)
+        // 存下的值和原来不同时，由上面的 onChange(of: value) 换上
+        if !focused, !saved || new.trimmed == value { text = value }
     }
 
     private var prompt: Text { Text(placeholder).foregroundStyle(Theme.textMuted.opacity(0.85)) }
@@ -165,12 +179,20 @@ struct AutoSaveEditor: View {
         .fixedSize(horizontal: false, vertical: true)
         .modifier(FieldChrome(focused: focused, radius: Theme.radiusControl))
         .onAppear { text = value }
-        .onChange(of: value) { _, new in if !saver.isPending { text = new } }
+        .onChange(of: value) { _, new in
+            guard !saver.isPending else { return }
+            if focused, new == text.trimmed { return }
+            text = new
+        }
         .onChange(of: text) { _, new in
             guard new != value else { saver.cancel(); return }
-            saver.schedule { if !save(new) { text = value } }
+            // 还在输入时没存上也不动框里的字，失焦后再退回
+            saver.schedule { if !save(new), !focused { text = value } }
         }
-        .onChange(of: focused) { _, on in if !on { saver.flush() } }
+        .onChange(of: focused) { _, on in
+            guard !on else { return }
+            if saver.isPending { saver.flush() } else { text = value }
+        }
         .onDisappear { saver.flush() }
     }
 }

@@ -5,8 +5,8 @@ import Synchronization
 /// 用 `SuspendingClock`，电脑睡眠的时间不算在内。
 final class StreamWatchdog: Sendable {
     struct Limits: Sendable {
-        /// 出字之前，多久没有任何数据算超时
-        var firstByte: Duration = .seconds(45)
+        /// 出字之前，多久没有任何数据算超时。会先思考的模型想的时候一个字节都不发，要留够
+        var firstByte: Duration = .seconds(120)
         /// 出字之后，多久没有新数据算超时
         var idle: Duration = .seconds(30)
         /// 服务端已经说写完了，却一直不断开连接，等这么久就自己收尾

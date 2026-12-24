@@ -422,7 +422,7 @@ private struct SourceList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             ForEach(Array(sources.enumerated()), id: \.offset) { i, source in
-                if let url = URL(string: source.url), ["http", "https"].contains(url.scheme?.lowercased()) {
+                if let url = source.webURL {
                     Link(destination: url) {
                         HStack(spacing: 8) {
                             Text("\(i + 1)").font(Theme.shortcut).foregroundStyle(Theme.textMuted).frame(width: 14)

@@ -109,7 +109,10 @@ final class ProfileProbeModel {
     enum Fetch: Equatable { case running, done([String]), failed(String, fallback: [String]) }
 
     private(set) var tests: [String: Test] = [:]
-    private(set) var fetches: [String: Fetch] = [:]
+    private var fetches: [String: Fetch] = [:]
+    /// 列表是从哪个接口、用哪个 Key 拿的；换了就不算数
+    private var fetchedWith: [String: String] = [:]
+    @ObservationIgnored private var fetchTasks: [String: Task<Void, Never>] = [:]
     /// 结果是在什么设置下测出来的；设置一改，旧结果就不算数
     private var testedWith: [String: String] = [:]
     /// 连通过的设置（只存摘要，不含 Key），下次打开还记得
@@ -154,9 +157,22 @@ final class ProfileProbeModel {
         }
     }
 
+    private static func fetchPrint(_ p: APIProfile) -> String {
+        var p = p
+        p.model = "" // 选别的模型不影响列表
+        return fingerprint(p)
+    }
+
+    func fetch(for p: APIProfile) -> Fetch? {
+        guard let f = fetches[p.id], fetchedWith[p.id] == Self.fetchPrint(p) else { return nil }
+        return f
+    }
+
     func runFetch(_ p: APIProfile) {
+        fetchTasks[p.id]?.cancel()
         fetches[p.id] = .running
-        Task {
+        fetchedWith[p.id] = Self.fetchPrint(p)
+        fetchTasks[p.id] = Task {
             let r: (ok: Bool, models: [String], message: String)
             if AppEnvironment.isDemo {
                 try? await Task.sleep(for: .seconds(0.9))
@@ -164,14 +180,17 @@ final class ProfileProbeModel {
             } else {
                 r = await AIClient.shared.fetchModels(profile: p)
             }
+            guard !Task.isCancelled else { return }
             fetches[p.id] = r.ok ? .done(r.models) : .failed(r.message, fallback: r.models)
         }
     }
 
     func forget(_ id: String) {
         tasks[id]?.cancel()
+        fetchTasks[id]?.cancel()
         tests[id] = nil
         fetches[id] = nil
+        fetchedWith[id] = nil
         testedWith[id] = nil
     }
 
@@ -186,7 +205,10 @@ final class ProfileProbeModel {
         testedWith[p.id] = Self.fingerprint(p)
     }
 
-    func fakeFetched(_ p: APIProfile) { fetches[p.id] = .done(Self.demoModels) }
+    func fakeFetched(_ p: APIProfile) {
+        fetches[p.id] = .done(Self.demoModels)
+        fetchedWith[p.id] = Self.fetchPrint(p)
+    }
 
     private static let demoModels = [
         "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-image", "gemini-2.5-flash-lite",
@@ -205,18 +227,43 @@ final class HistoryModel {
     private(set) var results: [ConversationSummary]?
     private(set) var selectedID: String?
     private(set) var conversation: Conversation?
-    var isRenaming = false
+    var isRenaming = false { didSet { if isRenaming, !oldValue { newTitle = conversation?.displayTitle ?? "" } } }
+    /// 正在改的标题
+    var newTitle = ""
     /// 点过左边的列表后，上下键归列表用；点侧栏就还回去
     var listHasKeys = false
     /// ⌘F：把光标放进搜索框
     var wantsSearchFocus = false
 
     @ObservationIgnored private var searchTask: Task<Void, Never>?
-    private var store: ConversationStore { .shared }
+    @ObservationIgnored private let store: ConversationStore
+
+    init(store: ConversationStore? = nil) { self.store = store ?? .shared }
+
+    /// 选中那段对话在列表里的样子；浮窗里接着问、改名、删除都会让它变
+    var selectedSummary: ConversationSummary? { store.summaries.first { $0.id == selectedID } }
 
     var total: Int { store.summaries.count }
     var groups: [HistoryGroup] { HistoryGroup.make(results ?? store.summaries) }
     private var ordered: [ConversationSummary] { groups.flatMap(\.items) }
+
+    /// 别处改了选中的这段：右边跟着换；删掉了就选下一段
+    func followStore() {
+        guard let id = selectedID else { return }
+        if selectedSummary != nil {
+            refreshAfterChange(id)
+        } else {
+            results?.removeAll { $0.id == id }
+            select(ordered.first?.id)
+        }
+    }
+
+    /// 存下正在改的标题。失焦、回车、换到别的对话都走这里
+    func commitRename() {
+        guard isRenaming else { return }
+        isRenaming = false
+        if let c = conversation, newTitle != c.displayTitle { rename(newTitle, c.id) }
+    }
 
     func refresh() {
         if !query.isEmpty { scheduleSearch() }
@@ -230,7 +277,7 @@ final class HistoryModel {
     func select(_ id: String?) {
         guard id != selectedID || conversation == nil else { return }
         PendingSaves.shared.flush()
-        isRenaming = false
+        commitRename()
         selectedID = id
         conversation = id.flatMap { store.load(id: $0) }
     }
@@ -278,6 +325,7 @@ final class HistoryModel {
         let list = ordered
         let i = list.firstIndex { $0.id == id }
         store.delete(id: id)
+        ImagePreviewFiles.clear()
         results?.removeAll { $0.id == id }
         if selectedID == id {
             let rest = ordered
@@ -294,6 +342,7 @@ final class HistoryModel {
 
     func removeAll() {
         store.deleteAll()
+        ImagePreviewFiles.clear()
         query = ""
         results = nil
         select(nil)

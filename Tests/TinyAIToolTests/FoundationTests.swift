@@ -36,6 +36,20 @@ import Testing
         #expect(files.contains { $0.hasPrefix("config.damaged-") })
     }
 
+    /// 文件在、但这次读不出来：不能用默认值盖掉；能读了就接着用原来的
+    @Test func unreadableConfigIsNeverOverwritten() throws {
+        let dir = tempDir(), file = dir.appendingPathComponent("config.json")
+        #expect(ConfigStore(directory: dir).mutate { $0.systemPrompt = "我的提示" })
+        let original = try Data(contentsOf: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        let store = ConfigStore(directory: dir)
+        #expect(!store.mutate { $0.theme = "dark" })
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        #expect(try Data(contentsOf: file) == original)
+        #expect(store.mutate { $0.theme = "dark" })
+        #expect(store.config.systemPrompt == "我的提示" && store.config.theme == "dark")
+    }
+
     @Test func mutatePersistsAndNotifies() {
         let dir = tempDir()
         let store = ConfigStore(directory: dir)

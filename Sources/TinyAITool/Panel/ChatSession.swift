@@ -40,7 +40,15 @@ final class ChatSession {
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     @ObservationIgnored private var lastSave = Date.distantPast
     @ObservationIgnored private var hiddenAt: Date?
+    /// 重新生成、改提问会先删掉后面的消息。新回答一个字都没出来就停下时，靠它恢复原样
+    @ObservationIgnored private var undo: Undo?
     @ObservationIgnored private(set) var isPanelVisible = false
+
+    private struct Undo {
+        var conversation: Conversation
+        /// 正在改的那条提问；重新生成时为 nil
+        var editingID: String?
+    }
 
     /// 面板收起期间回答写完了
     @ObservationIgnored var onFinishedInBackground: (() -> Void)?
@@ -71,9 +79,9 @@ final class ChatSession {
         }
     }
 
-    func panelDidHide() {
+    func panelDidHide(at time: Date = Date()) {
         isPanelVisible = false
-        hiddenAt = Date()
+        hiddenAt = time
         live.isImmediate = true
         live.flush()
     }
@@ -177,7 +185,9 @@ final class ChatSession {
             show(notice: "还没有可用的模型，先去设置里选一个")
             return
         }
+        undo = nil
         if let editingMessageID, let i = messages.firstIndex(where: { $0.id == editingMessageID }) {
+            undo = Undo(conversation: conversation, editingID: editingMessageID)
             conversation.messages.removeSubrange(i...)
         }
         conversation.messages.append(ChatMessage(
@@ -248,7 +258,8 @@ final class ChatSession {
 
     /// 退出时正在生成：把已经出来的部分记下
     func saveBeforeQuit() {
-        if isBusy, let id = live.messageID { checkpoint(id) }
+        guard isBusy, let id = live.messageID else { return }
+        if let undo, live.fullText.trimmed.isEmpty { saveUnlessDeleted(undo.conversation) } else { checkpoint(id) }
     }
 
     /// 生成途中对话可能在别处被删了。这时不能写回去，否则删掉的对话会自己冒出来；
@@ -266,6 +277,7 @@ final class ChatSession {
         }
         live.reset()
         task = nil
+        undo = nil
         isBusy = false
         conversation.updatedAt = Date()
         saveUnlessDeleted(conversation)
@@ -293,14 +305,23 @@ final class ChatSession {
         task?.cancel()
         live.flush()
         if live.text.trimmed.isEmpty {
-            // 一个字都没出来：撤掉空回答，把提问还给输入框
+            // 一个字都没出来：撤掉空回答，把提问还给输入框。
+            // 等的时候输入框里已经写了别的，就不动它，提问留在对话里
             conversation.messages.removeAll { $0.id == id }
-            if let q = conversation.messages.last, q.role == .user {
+            let question = conversation.messages.last.flatMap { $0.role == .user ? $0 : nil }
+            if let undo {
+                conversation = undo.conversation
+                if let editing = undo.editingID, let question, !hasDraft {
+                    restore(question)
+                    editingMessageID = editing
+                }
+            } else if let question, !hasDraft {
                 conversation.messages.removeLast()
-                restore(q)
+                restore(question)
             }
             live.reset()
             task = nil
+            undo = nil
             isBusy = false
             if conversation.messages.isEmpty { store.delete(id: conversation.id) } else { saveUnlessDeleted(conversation) }
         } else {
@@ -310,6 +331,7 @@ final class ChatSession {
 
     func regenerate() {
         guard !isBusy, let profile, let i = messages.lastIndex(where: { $0.role == .user }) else { return }
+        undo = Undo(conversation: conversation)
         conversation.messages.removeSubrange((i + 1)...)
         let auto = messages[i].commandLabel.flatMap { label in config.config.commands.first { $0.label == label } }?.autoWebSearch == true
         ask(profile: profile, webSearch: supportsWebSearch && (webSearch || auto))
@@ -342,7 +364,16 @@ final class ChatSession {
         guard isBusy, let id = live.messageID else { return }
         task?.cancel()
         live.flush()
-        complete(id, status: .stopped)
+        if let undo, live.text.trimmed.isEmpty {
+            conversation = undo.conversation
+            live.reset()
+            task = nil
+            self.undo = nil
+            isBusy = false
+            saveUnlessDeleted(conversation)
+        } else {
+            complete(id, status: .stopped)
+        }
         hasUnread = false
     }
 
@@ -354,7 +385,10 @@ final class ChatSession {
     }
 
     func openConversation(id: String) {
+        // 用户点名要这一段，不管浮窗收起多久都不能再换成新对话
+        if id == conversation.id { hiddenAt = nil }
         guard id != conversation.id, let loaded = store.load(id: id) else { return }
+        hiddenAt = nil
         abandon()
         editingMessageID = nil
         conversation = loaded

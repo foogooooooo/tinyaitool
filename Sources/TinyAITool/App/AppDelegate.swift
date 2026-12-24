@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupServices()
         setupContextClick()
         ScreenshotController.shared.prewarm()
+        ImagePreviewFiles.clear()
         greet()
     }
 
@@ -53,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         guard !AppEnvironment.isDemo else { return }
         session?.saveBeforeQuit()
+        ImagePreviewFiles.clear()
         ConversationStore.shared.flush()
     }
 

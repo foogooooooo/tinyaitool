@@ -136,6 +136,7 @@ final class MainWindowModel {
 
     func windowHidden() {
         PendingSaves.shared.flush()
+        ImagePreviewFiles.clear()
         HotkeyRecorder.shared.cancel()
         confirm = nil
         commandHeld = false

@@ -106,6 +106,82 @@ private final class ScriptedEngine: ChatStreaming, @unchecked Sendable {
         #expect(store.load(id: session.conversation.id) == nil)
     }
 
+    /// 重新生成后还没出字就停：原来的回答要回来，对话也不能从历史里消失
+    @Test func stopRightAfterRegenerateKeepsOldAnswer() async {
+        await ask("问题", answer: "旧回答")
+        let before = session.conversation
+        session.regenerate()
+        session.stop()
+        #expect(session.conversation == before && session.draft.isEmpty && !session.isBusy)
+        #expect(store.load(id: before.id)?.messages.map(\.text) == ["问题", "旧回答"])
+    }
+
+    @Test func leavingRightAfterRegenerateKeepsOldAnswer() async {
+        await ask("问题", answer: "旧回答")
+        let id = session.conversation.id
+        session.regenerate()
+        session.saveBeforeQuit()
+        #expect(store.load(id: id)?.messages.map(\.text) == ["问题", "旧回答"])
+        session.newConversation()
+        #expect(session.messages.isEmpty && !session.isBusy)
+        #expect(store.load(id: id)?.messages.map(\.text) == ["问题", "旧回答"])
+    }
+
+    /// 改了提问重发，没出字就停：原来的问答都回来，改过的字留在输入框里继续改
+    @Test func stopRightAfterEditKeepsOldMessages() async {
+        await ask("一", answer: "1")
+        await ask("二", answer: "2")
+        session.beginEditing(session.messages[0])
+        session.setDraft("改过的一")
+        session.send()
+        session.stop()
+        #expect(session.messages.map(\.text) == ["一", "1", "二", "2"])
+        #expect(session.draft == "改过的一" && session.editingMessageID == session.messages[0].id)
+        #expect(store.load(id: session.conversation.id)?.messages.count == 4)
+    }
+
+    /// 出过字以后再停，就算新回答，不再退回旧的
+    @Test func stopAfterFirstTokenKeepsNewAnswer() async {
+        await ask("问题", answer: "旧回答")
+        session.regenerate()
+        engine.continuation?.yield(.delta("新"))
+        await eventually { session.live.fullText == "新" }
+        session.stop()
+        #expect(session.messages.map(\.text) == ["问题", "新"])
+    }
+
+    /// 等首字时写好的下一句，停止后不能被上一条提问盖掉
+    @Test func stopDoesNotOverwriteNewDraft() {
+        session.setDraft("A")
+        session.send()
+        session.addImages([image()])
+        session.setDraft("B")
+        session.stop()
+        #expect(session.draft == "B" && session.attachments.count == 1)
+        #expect(session.messages.map(\.text) == ["A"])
+        #expect(store.load(id: session.conversation.id)?.messages.count == 1)
+    }
+
+    /// 浮窗收起很久以后，从历史里点名打开的对话不能被当成过期换掉
+    @Test(arguments: [true, false]) func openingFromHistoryNeverExpires(sameConversation: Bool) async {
+        await ask("旧问题", answer: "旧回答")
+        let id = session.conversation.id
+        if !sameConversation { session.newConversation(); await ask("别的", answer: "别的") }
+        session.panelWillShow()
+        session.panelDidHide(at: Date().addingTimeInterval(-11 * 60))
+        session.openConversation(id: id)
+        session.panelWillShow()
+        #expect(session.conversation.id == id && session.messages.first?.text == "旧问题")
+    }
+
+    @Test func staleConversationIsReplacedOnPlainOpen() async {
+        await ask("旧问题", answer: "旧回答")
+        session.panelWillShow()
+        session.panelDidHide(at: Date().addingTimeInterval(-11 * 60))
+        session.panelWillShow()
+        #expect(session.messages.isEmpty)
+    }
+
     @Test func stopKeepsPartialAnswer() async {
         session.setDraft("问题")
         session.send()

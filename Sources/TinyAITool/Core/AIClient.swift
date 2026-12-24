@@ -35,8 +35,8 @@ final class AIClient: ChatStreaming {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.urlCache = nil
         cfg.httpShouldSetCookies = false
-        // 超时由 StreamWatchdog 管，这里只兜底
-        cfg.timeoutIntervalForRequest = 120
+        // 超时由 StreamWatchdog 管，这里只兜底，要比它长
+        cfg.timeoutIntervalForRequest = 180
         cfg.timeoutIntervalForResource = 1800
         return URLSession(configuration: cfg)
     }

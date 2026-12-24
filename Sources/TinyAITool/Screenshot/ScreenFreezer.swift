@@ -47,13 +47,18 @@ enum ScreenFreezer {
 
     static func freeze(_ layout: ScreenLayout, scope: Scope, timeout: Duration = .seconds(3)) async throws -> [FrozenFrame] {
         try await withTimeout(timeout) {
-            let content = try await SharedContent.shared.get(fresh: scope == .onlySelf)
+            var content = try await SharedContent.shared.get(fresh: scope == .onlySelf)
+            // 缓存之后又接了显示器：重新问一次系统
+            if !layout.items.allSatisfy({ item in content.displays.contains { $0.displayID == item.id } }) {
+                content = try await SharedContent.shared.get(fresh: true, includesHidden: true)
+            }
+            let known = content
             return try await withThrowingTaskGroup(of: (Int, FrozenFrame).self) { group in
                 for (i, item) in layout.items.enumerated() {
-                    guard let display = content.displays.first(where: { $0.displayID == item.id }) else {
+                    guard let display = known.displays.first(where: { $0.displayID == item.id }) else {
                         throw FreezeError.noDisplay
                     }
-                    let filter = content.filter(display: display, scope: scope)
+                    let filter = known.filter(display: display, scope: scope)
                     group.addTask { (i, try await capture(filter, size: item.space.size)) }
                 }
                 var out: [Int: FrozenFrame] = [:]

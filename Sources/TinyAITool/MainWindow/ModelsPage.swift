@@ -280,7 +280,7 @@ private struct ProfileEditor: View {
         .settles(on: preset.id)
         .settles(on: profile.vertexAuthMode)
         .settles(on: model.localLogin.adcExists)
-        .settles(on: model.probes.fetches[profile.id])
+        .settles(on: model.probes.fetch(for: profile))
     }
 
     private func showsKey(_ preset: ProviderPreset) -> Bool {
@@ -546,7 +546,7 @@ private struct ModelSection: View {
     @State private var filter = ""
 
     var body: some View {
-        let fetch = model.probes.fetches[profile.id]
+        let fetch = model.probes.fetch(for: profile)
         VStack(alignment: .leading, spacing: 0) {
             let hasChoices = !preset.models.isEmpty || !listed(fetch).isEmpty
             FieldRow("用哪个模型", detail: hasChoices ? "可以直接输入，也可以从下面选" : "直接输入名称，或者先获取再选") {
@@ -559,7 +559,11 @@ private struct ModelSection: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    Button { model.probes.runFetch(profile) } label: {
+                    Button {
+                        // 刚粘贴的 Key 可能还没存下
+                        PendingSaves.shared.flush()
+                        if let fresh = model.config.profiles.first(where: { $0.id == profile.id }) { model.probes.runFetch(fresh) }
+                    } label: {
                         HStack(spacing: 6) {
                             if fetch == .running { Spinner(size: 10) } else { Image(systemName: "arrow.down.circle").font(.system(size: 11.5, weight: .medium)) }
                             Text(fetch == .running ? "正在获取…" : listed(fetch).isEmpty ? "获取可用模型" : "重新获取")

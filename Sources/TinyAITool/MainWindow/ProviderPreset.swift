@@ -13,6 +13,8 @@ struct ProviderPreset: Identifiable, Equatable, Sendable {
 
     /// 本机跑的模型不需要 Key，界面上也就不显示那一行
     var needsKey: Bool { id != "ollama" }
+    /// 不填就肯定用不了。自定义接口可能不需要，所以不强求
+    var requiresKey: Bool { needsKey && !needsOwnAddress }
     /// 自定义接口的地址必须自己填
     var needsOwnAddress: Bool { id == "custom" }
     /// 只有 Google 两家的接口能在回答时联网搜索

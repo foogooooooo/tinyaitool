@@ -192,3 +192,64 @@ import Testing
         return (l[1] + 0.05) / (l[0] + 0.05)
     }
 }
+
+@MainActor @Suite struct HistoryModelTests {
+    private let store: ConversationStore
+    private let model: HistoryModel
+
+    init() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tinyai-test-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        store = ConversationStore(directory: dir)
+        for id in ["a", "b"] {
+            store.save(Conversation(id: id, title: id, messages: [ChatMessage(role: .user, text: "问" + id), ChatMessage(role: .assistant, text: "答" + id)]))
+        }
+        model = HistoryModel(store: store)
+    }
+
+    @Test func detailFollowsChangesMadeElsewhere() {
+        model.select("a")
+        let before = model.selectedSummary
+        var c = store.load(id: "a")!
+        c.messages.append(ChatMessage(role: .user, text: "再问"))
+        c.updatedAt = Date().addingTimeInterval(5)
+        store.save(c)
+        #expect(model.selectedSummary != before)
+        model.followStore()
+        #expect(model.conversation?.messages.last?.text == "再问")
+        store.delete(id: "a")
+        #expect(model.selectedSummary == nil)
+        model.followStore()
+        #expect(model.selectedID == "b" && model.conversation?.id == "b")
+    }
+
+    @Test func switchingWhileRenamingSavesTitle() {
+        model.select("a")
+        model.isRenaming = true
+        model.newTitle = "新名字"
+        model.select("b")
+        #expect(!model.isRenaming && model.selectedID == "b" && model.conversation?.id == "b")
+        #expect(store.load(id: "a")?.title == "新名字" && store.load(id: "b")?.title == "b")
+    }
+}
+
+@MainActor @Suite struct ModelFetchTests {
+    /// 列表只对拿它时的接口和 Key 有效；换模型不影响
+    @Test func listBelongsToItsProvider() {
+        let probes = ProfileProbeModel()
+        var p = ProfileOps.make(ProviderPreset.find("openai")!, existing: [])
+        p.apiKey = "k"
+        probes.fakeFetched(p)
+        #expect(probes.fetch(for: p) != nil)
+        p.model = "别的模型"
+        #expect(probes.fetch(for: p) != nil)
+        #expect(probes.fetch(for: ProfileOps.apply(ProviderPreset.find("deepseek")!, to: p)) == nil)
+    }
+}
+
+@Suite struct CitationSourceTests {
+    @Test(arguments: [("https://a.com", true), ("HTTP://a.com", true), ("file:///etc/hosts", false), ("myapp://x", false), ("", false)])
+    func onlyWebPagesOpen(url: String, ok: Bool) {
+        #expect((CitationSource(title: "", url: url).webURL != nil) == ok)
+    }
+}

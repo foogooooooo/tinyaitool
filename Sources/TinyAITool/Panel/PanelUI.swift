@@ -96,6 +96,9 @@ final class PanelUI {
         }
     }
 
+    /// 上一次用键盘移动选中项时鼠标在哪
+    @ObservationIgnored var mouseAtKeyPress: CGPoint?
+
     func dismissToast() {
         toastTask?.cancel()
         withAnimation(Motion.popOut) {

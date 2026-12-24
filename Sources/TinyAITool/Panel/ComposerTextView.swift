@@ -245,6 +245,7 @@ extension PanelContext {
         guard ui.popover != nil else { return false }
         let count = popoverCount
         guard count > 0 else { return true }
+        ui.mouseAtKeyPress = NSEvent.mouseLocation
         ui.selection = (ui.selection + delta + count) % count
         return true
     }

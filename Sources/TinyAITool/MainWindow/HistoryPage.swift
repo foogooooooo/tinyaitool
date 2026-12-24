@@ -25,6 +25,7 @@ struct HistoryPage: View {
             .padding(.horizontal, Metrics.pagePadding)
             content.padding(.horizontal, 12).padding(.bottom, 10)
         }
+        .onChange(of: history.selectedSummary) { history.followStore() }
     }
 
     @ViewBuilder private var content: some View {
@@ -193,29 +194,25 @@ private struct ConversationDetail: View {
 private struct DetailHeader: View {
     let conversation: Conversation
     @Environment(MainWindowModel.self) private var model
-    @State private var name = ""
     @FocusState private var naming: Bool
 
     var body: some View {
-        let history = model.history
+        @Bindable var history = model.history
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
                 if history.isRenaming {
-                    TextField("标题", text: $name)
+                    TextField("标题", text: $history.newTitle)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14, weight: .semibold))
                         .focused($naming)
-                        .onSubmit(finish)
+                        .onSubmit { history.commitRename() }
                         .onExitCommand { history.isRenaming = false }
                         .padding(.horizontal, 7)
                         .frame(height: 27)
                         .modifier(FieldChrome(focused: naming, radius: 7))
                         .padding(.leading, -7)
-                        .onAppear {
-                            name = conversation.displayTitle
-                            naming = true
-                        }
-                        .onChange(of: naming) { _, on in if !on { finish() } }
+                        .onAppear { naming = true }
+                        .onChange(of: naming) { _, on in if !on { history.commitRename() } }
                 } else {
                     Text(conversation.displayTitle).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                         .frame(height: 27)
@@ -254,12 +251,6 @@ private struct DetailHeader: View {
         let short = "\(time) · \(asked) 个问题"
         guard let name = conversation.messages.compactMap(\.modelName).last else { return [short, time] }
         return ["\(short) · \(name)", short, time]
-    }
-
-    private func finish() {
-        guard model.history.isRenaming else { return }
-        model.history.isRenaming = false
-        if name != conversation.displayTitle { model.history.rename(name, conversation.id) }
     }
 }
 
@@ -310,7 +301,7 @@ private struct MessageView: View {
             if !message.sources.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(Array(message.sources.enumerated()), id: \.offset) { i, s in
-                        Button { if let url = URL(string: s.url), !AppEnvironment.isDemo { openURL(url) } } label: {
+                        Button { if let url = s.webURL, !AppEnvironment.isDemo { openURL(url) } } label: {
                             HStack(spacing: 5) {
                                 Text("\(i + 1)").font(.system(size: 9.5, weight: .bold, design: .rounded)).foregroundStyle(Theme.textMuted)
                                 Text(s.title.isEmpty ? s.url : s.title).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
@@ -358,6 +349,10 @@ private struct Thumbnail: View {
         .help("点开放大")
         .accessibilityLabel(image.source.map { "图片，来自\($0)" } ?? "图片")
         .quickLookPreview($preview)
+        .onChange(of: preview) { old, new in
+            // 看完就删，不在临时目录里留副本
+            if new == nil, let old { try? FileManager.default.removeItem(at: old) }
+        }
         .task(id: image.id) {
             if let hit = ThumbnailCache.shared.get(image.id) { picture = hit; return }
             let data = image.data
@@ -371,12 +366,24 @@ private struct Thumbnail: View {
     private func open() {
         guard !AppEnvironment.isDemo else { return }
         let ext = image.mimeType == "image/jpeg" ? "jpg" : "png"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("TinyAITool-\(image.id).\(ext)")
         do {
+            let url = try ImagePreviewFiles.make(name: "\(image.id).\(ext)")
             if !FileManager.default.fileExists(atPath: url.path) { try image.data.write(to: url) }
             preview = url
         } catch { NSLog("TinyAITool: 放大图片失败 \(error)") }
     }
+}
+
+/// 快速查看只认文件，所以放大时要写一份临时副本。关掉预览、删除对话、下次启动时都会清掉
+enum ImagePreviewFiles {
+    static let directory = FileManager.default.temporaryDirectory.appendingPathComponent("TinyAITool-previews", isDirectory: true)
+
+    static func make(name: String) throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return directory.appendingPathComponent(name)
+    }
+
+    static func clear() { try? FileManager.default.removeItem(at: directory) }
 }
 
 @MainActor

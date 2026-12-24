@@ -52,6 +52,20 @@ func registerPanelScenes() {
         d.after(4.7) { $0.type("/") }
         d.after(5.6) { $0.type("/解") }
     }
+    // 指令多到要滚动：一路按下键走到第 10 条，再从头按上键绕到最后一条
+    DemoHarness.scenes["panel-commands"] = { _ in
+        let d = PanelDemo()
+        d.config.mutate { c in
+            for i in 1...(12 - min(12, c.commands.count) + 1) {
+                c.commands.append(QuickCommand(id: "more-\(i)", label: "指令 \(i)", prompt: "第 \(i) 条自己加的指令", autoWebSearch: false))
+            }
+        }
+        d.after(0.2) { $0.panel.toggle(.icon) }
+        d.after(1.0) { $0.type("/") }
+        for i in 1...9 { d.after(1.6 + Double(i) * 0.12) { _ = $0.panel.context.moveSelection(1) } }
+        d.after(3.6) { $0.ui.selection = 0 }
+        d.after(4.2) { _ = $0.panel.context.moveSelection(-1) }
+    }
     DemoHarness.scenes["panel-shot"] = { _ in
         let d = PanelDemo()
         d.after(0.5) { $0.receiveShot(CGRect(x: 90, y: 420, width: 330, height: 200)) }

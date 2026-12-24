@@ -341,6 +341,8 @@ final class PanelController {
         let source = shot.sourceApp ?? "截图", raw = shot.image
         let encoded = await Task.detached(priority: .userInitiated) { ImageAttachment(cgImage: raw, source: source) }.value
         guard let image = encoded else {
+            // 截图前浮窗被临时撤下了，先放回来，提示才看得到
+            if isVisible { setTemporarilyHidden(false) } else { show(.near(shot.screenRect)) }
             ui.show(toast: "这张截图没法读取")
             return
         }
@@ -584,8 +586,10 @@ final class PanelController {
         open.begin { [weak self] response in
             guard let self else { return }
             self.isPickingFiles = false
-            if response == .OK { self.session.addImages(open.urls.compactMap(PasteboardImages.load)) }
-            self.takeKeyboard()
+            let images = response == .OK ? open.urls.compactMap(PasteboardImages.load) : []
+            self.session.addImages(images)
+            // 选图时浮窗可能已经用快捷键收起了：选了图就重新打开，没选就不碰键盘
+            if self.isVisible { self.takeKeyboard() } else if !images.isEmpty { self.show(.icon) }
         }
     }
 }

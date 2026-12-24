@@ -110,12 +110,17 @@ extension ChatEndpoint {
         }
     }
 
-    /// 本机服务（比如 Ollama）不需要 Key
+    /// 要不要 Key，设置页和发送都以这里为准。本机、局域网里的服务和自定义接口可以不填
     static func requiresKey(_ profile: APIProfile) -> Bool {
         switch profile.provider {
         case .gemini: true
         case .vertex: usesVertexKey(profile)
-        case .openai: !LocalHost.contains(URL(string: trimmed(profile.baseURL))?.host ?? "")
+        case .openai:
+            if let host = URL(string: trimmed(profile.baseURL))?.host?.lowercased(), LocalHost.contains(host) || host.hasSuffix(".local") {
+                false
+            } else {
+                ProviderPreset.infer(profile).requiresKey
+            }
         }
     }
 

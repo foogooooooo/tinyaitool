@@ -81,11 +81,6 @@ enum ProfileOps {
         return .removed(next: next.id, switchedTo: next.id)
     }
 
-    static func isLocal(_ baseURL: String) -> Bool {
-        guard let host = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() else { return false }
-        return host == "localhost" || host == "127.0.0.1" || host == "::1" || host.hasSuffix(".local")
-    }
-
     /// 还差什么没填；nil = 该填的都填了
     static func missingField(_ p: APIProfile, hasLocalLogin: Bool) -> String? {
         func blank(_ s: String?) -> Bool { s?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true }
@@ -101,7 +96,7 @@ enum ProfileOps {
             if blank(p.apiKey) { return "还没填 API Key" }
         case .openai:
             if blank(p.baseURL) { return "还没填接口地址" }
-            if blank(p.apiKey), !isLocal(p.baseURL) { return "还没填 API Key" }
+            if blank(p.apiKey), ChatEndpoint.requiresKey(p) { return "还没填 API Key" }
         }
         return blank(p.model) ? "还没选模型" : nil
     }
