@@ -22,6 +22,12 @@ enum Motion {
     /// 布局跟随（列表增删、高度变化），无过冲
     static let layout = Animation.spring(duration: 0.34, bounce: 0)
 
+    // MARK: 图片
+    /// 截图飞进附件位
+    static let flight = 0.56
+    static let zoom = Animation.spring(duration: 0.4, bounce: 0.12)
+    static let zoomOut = Animation.spring(duration: 0.3, bounce: 0)
+
     static let reduced = Animation.easeOut(duration: 0.15)
 
     static var isReduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }

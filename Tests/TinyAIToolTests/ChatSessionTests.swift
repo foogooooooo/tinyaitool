@@ -1,0 +1,212 @@
+import Foundation
+import Testing
+@testable import TinyAITool
+
+/// 可以手动控制的引擎：测试决定什么时候出字、什么时候结束
+private final class ScriptedEngine: ChatStreaming, @unchecked Sendable {
+    var requests: [ChatRequest] = []
+    var continuation: AsyncThrowingStream<StreamEvent, Error>.Continuation?
+    var cancelled = 0
+
+    func stream(_ request: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error> {
+        requests.append(request)
+        return AsyncThrowingStream { c in
+            self.continuation = c
+            c.onTermination = { [weak self] reason in if case .cancelled = reason { self?.cancelled += 1 } }
+        }
+    }
+}
+
+@MainActor @Suite struct ChatSessionTests {
+    private let engine = ScriptedEngine()
+    private let store: ConversationStore
+    private let config: ConfigStore
+    private let session: ChatSession
+
+    init() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tinyai-test-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        store = ConversationStore(directory: dir)
+        config = ConfigStore(directory: dir)
+        session = ChatSession(engine: engine, store: store, config: config)
+        session.live.isImmediate = true
+    }
+
+    private func eventually(_ condition: () -> Bool, _ line: SourceLocation = #_sourceLocation) async {
+        for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(condition(), sourceLocation: line)
+    }
+
+    private func image() -> ImageAttachment { ImageAttachment(data: Data([1]), mimeType: "image/png", pixelWidth: 1, pixelHeight: 1) }
+
+    private func ask(_ text: String, answer: String) async {
+        session.setDraft(text)
+        session.send()
+        engine.continuation?.yield(.delta(answer))
+        engine.continuation?.finish()
+        await eventually { !session.isBusy }
+    }
+
+    @Test func sendStreamsAndCompletes() async {
+        session.setDraft("  你好 ")
+        #expect(session.canSend)
+        session.send()
+        #expect(session.isBusy && session.draft.isEmpty && session.activity == .busy)
+        #expect(session.messages.map(\.role) == [.user, .assistant])
+        #expect(session.messages[0].text == "你好" && session.messages[1].status == .waiting)
+        #expect(engine.requests[0].messages.count == 1)
+        engine.continuation?.yield(.delta("你"))
+        engine.continuation?.yield(.delta("好呀"))
+        await eventually { session.live.fullText == "你好呀" }
+        #expect(session.messages[1].status == .streaming)
+        engine.continuation?.finish()
+        await eventually { !session.isBusy }
+        #expect(session.messages[1].text == "你好呀" && session.messages[1].status == .complete)
+        #expect(store.load(id: session.conversation.id)?.messages.last?.text == "你好呀")
+    }
+
+    /// 停止时一个字都没有：提问还给输入框，不留空回答
+    @Test func stopBeforeFirstTokenReturnsQuestion() {
+        session.addImages([image()])
+        session.setDraft("问题")
+        session.send()
+        session.stop()
+        #expect(!session.isBusy && session.messages.isEmpty)
+        #expect(session.draft == "问题" && session.attachments.count == 1)
+        #expect(store.load(id: session.conversation.id) == nil)
+    }
+
+    @Test func stopKeepsPartialAnswer() async {
+        session.setDraft("问题")
+        session.send()
+        engine.continuation?.yield(.delta("半截"))
+        await eventually { session.live.fullText == "半截" }
+        session.stop()
+        #expect(session.messages.last?.text == "半截" && session.messages.last?.status == .stopped)
+        await eventually { engine.cancelled == 1 }
+    }
+
+    @Test func failureKeepsPartialAnswerAndCanRetry() async {
+        session.setDraft("问题")
+        session.send()
+        engine.continuation?.yield(.delta("半截"))
+        engine.continuation?.finish(throwing: ChatFailure(message: "断网了", detail: nil, recovery: .retry))
+        await eventually { !session.isBusy }
+        #expect(session.messages.last?.text == "半截")
+        #expect(session.messages.last?.status == .failed(ChatFailure(message: "断网了", detail: nil, recovery: .retry)))
+        session.regenerate()
+        #expect(session.messages.count == 2 && engine.requests.last?.messages.map(\.text) == ["问题"])
+    }
+
+    @Test func emptyAnswerIsAFailure() async {
+        await ask("问题", answer: "")
+        guard case .failed = session.messages.last?.status else { Issue.record("应当算失败"); return }
+    }
+
+    /// 选中文字：面板开着就追加，关着就开新对话
+    @Test func capturedTextAppendsOnlyWhenOpen() async {
+        session.apply(CapturedContext(text: "第一段\n"), panelWasOpen: false)
+        #expect(session.draft == "第一段" && session.carryFlash == 1)
+        session.apply(CapturedContext(text: "第二段"), panelWasOpen: true)
+        #expect(session.draft == "第一段\n\n第二段")
+        await ask("旧问题", answer: "旧回答")
+        session.apply(CapturedContext(text: "新内容"), panelWasOpen: false)
+        #expect(session.messages.isEmpty && session.draft == "新内容")
+    }
+
+    @Test func recentUnsentDraftIsKept() {
+        session.panelWillShow()
+        session.setDraft("写了一半")
+        session.panelDidHide()
+        session.apply(CapturedContext(text: "又选了一段"), panelWasOpen: false)
+        #expect(session.draft == "写了一半\n\n又选了一段")
+    }
+
+    @Test func attachmentsAreCapped() {
+        session.addImages((0..<8).map { _ in image() })
+        #expect(session.attachments.count == 6 && session.notice != nil)
+    }
+
+    @Test func commandWithoutContentArmsThenSends() {
+        let command = config.config.commands[0]
+        session.run(command)
+        #expect(session.armedCommand == command && session.messages.isEmpty)
+        session.setDraft("hello")
+        session.send()
+        #expect(session.messages[0].text == command.prompt + "\n\n---\nhello")
+        #expect(session.messages[0].displayText == "hello" && session.messages[0].commandLabel == command.label)
+        #expect(session.armedCommand == nil)
+    }
+
+    @Test func commandActsOnLastAnswer() async {
+        await ask("问题", answer: "一大段回答")
+        session.run(config.config.commands[3])
+        #expect(engine.requests.last?.messages.last?.text.hasSuffix("一大段回答") == true)
+    }
+
+    @Test func editingReplacesEverythingAfter() async {
+        await ask("一", answer: "1")
+        await ask("二", answer: "2")
+        session.beginEditing(session.messages[0])
+        #expect(session.draft == "一")
+        session.setDraft("改过的一")
+        session.send()
+        #expect(session.messages.map(\.text) == ["改过的一", ""])
+    }
+
+    @Test func finishingWhileHiddenMarksUnread() async {
+        session.panelWillShow()
+        session.setDraft("问题")
+        session.send()
+        session.panelDidHide()
+        engine.continuation?.yield(.delta("好"))
+        engine.continuation?.finish()
+        await eventually { !session.isBusy }
+        #expect(session.activity == .unread)
+        session.panelWillShow()
+        #expect(session.activity == .idle && session.messages.count == 2)
+    }
+
+    /// 回答途中开新对话：旧对话保留已出来的部分，迟到的字不会写进新对话
+    @Test func newConversationMidAnswer() async {
+        session.setDraft("问题")
+        session.send()
+        let old = session.conversation.id
+        engine.continuation?.yield(.delta("半截"))
+        await eventually { session.live.fullText == "半截" }
+        session.newConversation()
+        engine.continuation?.yield(.delta("迟到"))
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(session.messages.isEmpty && !session.isBusy)
+        #expect(store.load(id: old)?.messages.last?.text == "半截")
+    }
+
+    @Test func recallLastQuestionOnlyWhenEmpty() async {
+        await ask("上一个问题", answer: "答")
+        #expect(session.recallLastQuestion() && session.draft == "上一个问题")
+        #expect(!session.recallLastQuestion())
+    }
+}
+
+@MainActor @Suite struct LiveAnswerTests {
+    @Test func releasesEverythingInOrder() async {
+        let live = LiveAnswer()
+        live.begin(messageID: "a")
+        let text = String(repeating: "一段中文 and English 👨‍👩‍👧 ", count: 20)
+        for chunk in DemoChatEngine.chunks(text) { live.append(chunk) }
+        #expect(live.text.count < text.count && live.fullText == text)
+        await live.finish()
+        #expect(live.text == text)
+    }
+
+    @Test func resetReleasesWaiters() async {
+        let live = LiveAnswer()
+        live.begin(messageID: "a")
+        live.append(String(repeating: "字", count: 5000))
+        let waiting = Task { await live.finish() }
+        await Task.yield()
+        live.reset()
+        await waiting.value
+        #expect(live.text.isEmpty)
+    }
+}

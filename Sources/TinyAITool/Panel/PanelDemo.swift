@@ -1,0 +1,190 @@
+import AppKit
+import SwiftUI
+
+/// 浮窗的演示场景。在一块 900×760 的假屏幕里跑，假菜单栏在最上面。
+@MainActor
+func registerPanelScenes() {
+    DemoHarness.scenes["panel-drop"] = { _ in
+        let d = PanelDemo()
+        d.after(0.5) { $0.panel.toggle(.icon) }
+        d.after(2.2) { $0.panel.toggle(.icon) }
+    }
+    // 收到一半再点开
+    DemoHarness.scenes["panel-interrupt"] = { _ in
+        let d = PanelDemo()
+        d.after(0.5) { $0.panel.toggle(.icon) }
+        d.after(1.5) { $0.panel.toggle(.icon) }
+        d.after(1.64) { $0.panel.toggle(.icon) }
+        d.after(2.6) { $0.panel.toggle(.icon) }
+    }
+    DemoHarness.scenes["panel-cursor"] = { _ in
+        let d = PanelDemo()
+        d.after(0.4) { $0.openNear(CGRect(x: 250, y: 300, width: 180, height: 18), text: "Liquid Glass 是 macOS 26 引入的系统材质") }
+        d.after(2.4) { $0.panel.close() }
+    }
+    DemoHarness.scenes["panel-chat"] = { _ in
+        let d = PanelDemo()
+        d.after(0.3) { $0.panel.toggle(.icon) }
+        d.after(1.1) { $0.ask("Liquid Glass 怎么用？") }
+        d.after(12) { $0.ask("短一点") }
+    }
+    DemoHarness.scenes["panel-answer"] = { _ in
+        let d = PanelDemo()
+        d.seedConversation()
+        d.after(0.2) { $0.panel.toggle(.icon) }
+    }
+    DemoHarness.scenes["panel-error"] = { _ in
+        let d = PanelDemo()
+        d.after(0.2) { $0.panel.toggle(.icon) }
+        d.after(0.8) { $0.ask("演示出错") }
+        d.after(3.2) { $0.ask("没有密钥") }
+    }
+    DemoHarness.scenes["panel-popovers"] = { _ in
+        let d = PanelDemo()
+        d.seedHistory()
+        d.after(0.2) { $0.panel.toggle(.icon) }
+        d.after(1.0) { $0.ui.toggle(.models) }
+        d.after(1.7) { $0.ui.selection = 2 }
+        d.after(2.3) { $0.ui.closePopover() }
+        d.after(2.8) { $0.ui.toggle(.history) }
+        d.after(3.5) { $0.ui.selection = 3 }
+        d.after(4.2) { $0.ui.closePopover() }
+        d.after(4.7) { $0.type("/") }
+        d.after(5.6) { $0.type("/解") }
+    }
+    DemoHarness.scenes["panel-shot"] = { _ in
+        let d = PanelDemo()
+        d.after(0.5) { $0.receiveShot(CGRect(x: 90, y: 420, width: 330, height: 200)) }
+        d.after(2.4) { d in
+            if let a = d.session.attachments.first, let r = d.ui.attachmentFrames[a.id] { d.ui.zoom(a, from: r) }
+        }
+        d.after(3.4) { $0.ui.closeZoom() }
+    }
+    DemoHarness.scenes["panel-states"] = { _ in
+        let d = PanelDemo()
+        d.after(0.2) { $0.panel.toggle(.icon) }
+        d.after(0.9) { d in d.session.run(d.config.config.commands[0]) }
+        d.after(1.6) { $0.type("把这段话翻译一下，要自然一点") }
+        d.after(2.2) { $0.ui.isCommandHeld = true }
+        d.after(2.9) { $0.ui.isCommandHeld = false; $0.ui.isDropTarget = true }
+        d.after(3.6) { $0.ui.isDropTarget = false; $0.ui.show(toast: "已复制回答") }
+    }
+}
+
+@MainActor
+final class PanelDemo {
+    static let size = CGSize(width: 900, height: 760)
+    private static var current: PanelDemo?
+
+    let config = ConfigStore.shared
+    let store = ConversationStore.shared
+    let session: ChatSession
+    let panel: PanelController
+    private let screen: CGRect
+
+    var ui: PanelUI { panel.context.ui }
+
+    init() {
+        let main = NSScreen.main!.visibleFrame
+        screen = CGRect(x: (main.midX - Self.size.width / 2).rounded(), y: main.minY + 20, width: Self.size.width, height: Self.size.height)
+        session = ChatSession(engine: DemoChatEngine(), store: store, config: config)
+        let bar: CGFloat = 34
+        panel = PanelController(session: session, store: store, config: config,
+                                geometry: StageGeometry(frame: screen, barHeight: bar, bottomInset: 0))
+        let icon = CGRect(x: screen.minX + 560, y: screen.maxY - bar, width: 30, height: bar)
+        panel.iconFrame = { icon }
+        let backdrop = DemoHarness.backdrop(screen)
+        backdrop.contentView = NSHostingView(rootView: DemoBackdrop().overlay(alignment: .top) { FakeMenuBar(iconX: 575).frame(height: bar) })
+        Self.current = self
+    }
+
+    func after(_ t: Double, _ run: @escaping @MainActor (PanelDemo) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + t) { MainActor.assumeIsolated { run(self) } }
+    }
+
+    func ask(_ text: String) {
+        session.setDraft(text)
+        after(0.35) { $0.session.send() }
+    }
+
+    func type(_ text: String) {
+        session.setDraft(text)
+        DispatchQueue.main.async { self.panel.context.draftChanged() }
+    }
+
+    func openNear(_ r: CGRect, text: String) {
+        let rect = CGRect(x: screen.minX + r.minX, y: screen.maxY - r.maxY, width: r.width, height: r.height)
+        panel.show(CapturedContext(text: text, anchorRect: rect), placement: .near(rect))
+    }
+
+    func receiveShot(_ r: CGRect) {
+        let image = Self.fakeShot(CGSize(width: r.width * 2, height: r.height * 2))
+        let rect = CGRect(x: screen.minX + r.minX, y: screen.maxY - r.maxY, width: r.width, height: r.height)
+        panel.receive(ScreenshotResult(image: image, pngData: Data(), screenRect: rect, sourceApp: "Safari"))
+    }
+
+    func seedConversation() {
+        var c = Conversation(title: "Liquid Glass 怎么用")
+        c.messages = [
+            ChatMessage(role: .user, text: "Liquid Glass 怎么用？"),
+            ChatMessage(role: .assistant, text: DemoChatEngine.sample, sources: [
+                CitationSource(title: "Applying Liquid Glass to custom views", url: "https://developer.apple.com/documentation/swiftui"),
+                CitationSource(title: "Swift.org", url: "https://www.swift.org")
+            ], modelName: "gemini-2.5-flash")
+        ]
+        store.save(c)
+        session.openConversation(id: c.id)
+    }
+
+    func seedHistory() {
+        let items = [("SwiftUI 里怎么监听滚动位置", "用 onScrollGeometryChange，它会在内容偏移变化时回调"),
+                     ("翻译：The quick brown fox", "敏捷的棕色狐狸跳过了懒狗。"),
+                     ("这张报错截图是什么意思", "这是签名失败，证书已经过期"),
+                     ("帮我起一个项目名字", "可以叫 Ripple、Droplet 或者 Mist"),
+                     ("总结要点", "一共三点：先定目标，再拆步骤，最后复盘"),
+                     ("Vertex AI 的区域怎么选", "没有特别要求就用 global"),
+                     ("正则表达式匹配邮箱", "一般用这个就够了")]
+        for (i, item) in items.enumerated().reversed() {
+            let date = Date().addingTimeInterval(-Double(i * i) * 9000 - 40)
+            store.save(Conversation(title: item.0, createdAt: date, updatedAt: date, messages: [
+                ChatMessage(role: .user, text: item.0), ChatMessage(role: .assistant, text: item.1, modelName: "gemini-2.5-flash")
+            ]))
+        }
+    }
+
+    private static func fakeShot(_ size: CGSize) -> CGImage {
+        let view = ZStack {
+            LinearGradient(colors: [.orange, .pink, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(0..<6, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.85)).frame(width: 240 - CGFloat(i * 26), height: 12)
+                }
+            }
+        }
+        .frame(width: size.width / 2, height: size.height / 2)
+        let r = ImageRenderer(content: view)
+        r.scale = 2
+        return r.cgImage!
+    }
+}
+
+private struct FakeMenuBar: View {
+    let iconX: CGFloat
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Color.white.opacity(0.55)
+            HStack(spacing: 16) {
+                Image(systemName: "apple.logo")
+                Text("Safari").fontWeight(.bold)
+                Text("文件"); Text("编辑"); Text("显示")
+            }
+            .font(.system(size: 13)).padding(.leading, 16)
+            Image(systemName: StatusItemController.symbol).font(.system(size: 14.5, weight: .medium)).position(x: iconX, y: 17)
+            HStack(spacing: 14) {
+                Image(systemName: "wifi"); Image(systemName: "battery.75percent"); Text("12月24日 周四 14:20")
+            }
+            .font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 14)
+        }
+        .foregroundStyle(.black.opacity(0.85))
+    }
+}
