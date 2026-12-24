@@ -264,12 +264,7 @@ private struct AnswerBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             VStack(alignment: .leading, spacing: 10) {
-                if isRunning {
-                    LiveAnswerView(live: panel.session.live, textSize: panel.textSize, waiting: message.status == .waiting)
-                } else if !message.text.isEmpty {
-                    MarkdownView(text: message.text, isStreaming: false, textSize: panel.textSize)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                AnswerText(message: message, live: panel.session.live, isRunning: isRunning, textSize: panel.textSize)
                 if case .failed(let failure) = message.status {
                     FailureView(failure: failure, isLast: isLast)
                 }
@@ -325,18 +320,21 @@ private struct AnswerBlock: View {
     }
 }
 
-/// 流式期间只有它读 `live.text`，别的行不会跟着重绘
-private struct LiveAnswerView: View {
+/// 流式期间只有它读 `live.text`，别的行不会跟着重绘。
+/// 生成中和写完后是同一个 MarkdownView：写完那一刻不换视图，已经选中的文字还在，最后几个字照常淡入。
+private struct AnswerText: View {
+    let message: ChatMessage
     let live: LiveAnswer
+    let isRunning: Bool
     let textSize: Double
-    let waiting: Bool
 
     var body: some View {
-        if live.text.isEmpty {
-            ThinkingLabel(textSize: textSize)
-        } else {
-            MarkdownView(text: live.text, isStreaming: true, textSize: textSize)
+        let text = isRunning ? live.text : message.text
+        if !text.isEmpty {
+            MarkdownView(text: text, isStreaming: isRunning, textSize: textSize)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        } else if isRunning {
+            ThinkingLabel(textSize: textSize)
         }
     }
 }

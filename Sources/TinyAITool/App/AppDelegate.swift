@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if AppEnvironment.isDemo {
             registerPanelScenes()
             registerMainWindowScenes()
+            registerMarkdownScenes()
             registerScreenshotScenes()
             DemoHarness.run(mainWindow: MainWindowController(actions: AppActions()))
             return

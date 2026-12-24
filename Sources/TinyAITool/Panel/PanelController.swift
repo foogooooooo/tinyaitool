@@ -8,6 +8,8 @@ final class StageWindow: NSPanel {
     var onKeyEquivalent: ((NSEvent) -> Bool)?
     var onFlagsChanged: ((NSEvent.ModifierFlags) -> Void)?
     var onCancel: (() -> Void)?
+    /// 焦点不在输入框时，打字该去哪
+    var typingTarget: (() -> NSTextView?)?
 
     init(frame: CGRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -43,6 +45,11 @@ final class StageWindow: NSPanel {
             default: nil
             }
             if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+            // 刚在回答里选过字，焦点还在正文上：粘贴照样进输入框
+            if action == #selector(NSText.paste(_:)), let target = typingTarget?(), makeFirstResponder(target) {
+                target.paste(nil)
+                return true
+            }
         }
         return super.performKeyEquivalent(with: event)
     }
@@ -53,6 +60,23 @@ final class StageWindow: NSPanel {
     }
 
     override func cancelOperation(_ sender: Any?) { onCancel?() }
+
+    /// 走到窗口这里的按键，都是没人要的：在回答里选完字接着打字，直接回到输入框，不用再点一下
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            onCancel?()
+        } else if Self.isTyping(event), let target = typingTarget?(), makeFirstResponder(target) {
+            target.keyDown(with: event)
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    static func isTyping(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.isDisjoint(with: [.command, .control]), let c = event.characters?.unicodeScalars.first else { return false }
+        // 方向键、F 键在 0xF700 一带，回车、Tab、删除都是控制字符
+        return c.value >= 0x20 && c.value != 0x7F && !(0xF700...0xF8FF).contains(c.value)
+    }
 }
 
 private final class StageHostingView: NSHostingView<PanelStage> {
@@ -423,6 +447,7 @@ final class PanelController {
 
         window.onKeyEquivalent = { [weak self] in self?.context.handleKeyEquivalent($0) ?? false }
         window.onCancel = { [weak self] in self?.context.escape() }
+        window.typingTarget = { [weak self] in self?.context.textView }
         window.onFlagsChanged = { [weak self] flags in
             let held = flags.intersection([.command, .shift, .option, .control]) == .command
             if self?.ui.isCommandHeld != held { self?.ui.isCommandHeld = held }
