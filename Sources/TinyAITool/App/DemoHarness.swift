@@ -55,7 +55,7 @@ enum DemoHarness {
 
     /// `TINYAI_SNAPSHOT=<目录> TINYAI_SNAPSHOT_AT=0.8,2.0`：到点把所有演示窗口画成一张 PNG。
     /// 系统玻璃离屏画不出来，只能看布局和文字。
-    static let isSnapshotting = ProcessInfo.processInfo.environment["TINYAI_SNAPSHOT"] != nil
+    nonisolated static let isSnapshotting = ProcessInfo.processInfo.environment["TINYAI_SNAPSHOT"] != nil
 
     private static func scheduleSnapshots() {
         let env = ProcessInfo.processInfo.environment

@@ -142,38 +142,3 @@ private struct CommandChip: View {
         .help(number.map { "\(command.label)（⌘\($0)）" } ?? command.label)
     }
 }
-
-/// 一行放不下就换行
-struct FlowLayout: Layout {
-    var spacing: CGFloat = 6
-    var lineSpacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(width: proposal.width ?? .infinity, subviews).size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let result = arrange(width: bounds.width, subviews)
-        for (view, p) in zip(subviews, result.points) {
-            view.place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
-        }
-    }
-
-    private func arrange(width: CGFloat, _ subviews: Subviews) -> (size: CGSize, points: [CGPoint]) {
-        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
-        var points: [CGPoint] = []
-        for view in subviews {
-            let s = view.sizeThatFits(.unspecified)
-            if x > 0, x + s.width > width {
-                x = 0
-                y += line + lineSpacing
-                line = 0
-            }
-            points.append(CGPoint(x: x, y: y))
-            x += s.width + spacing
-            line = max(line, s.height)
-            widest = max(widest, x - spacing)
-        }
-        return (CGSize(width: widest, height: y + line), points)
-    }
-}

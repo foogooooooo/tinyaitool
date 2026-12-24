@@ -7,7 +7,7 @@ final class PanelUI {
     enum Popover: Equatable { case models, history, commands }
     enum Anchor: Hashable { case models, history, composer, settings }
 
-    static let stageSpace = "stage"
+    nonisolated static let stageSpace = "stage"
     static let headerHeight: CGFloat = 46
     static let minWidth: CGFloat = 400
     static let maxWidth: CGFloat = 720
