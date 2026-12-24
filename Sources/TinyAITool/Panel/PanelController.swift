@@ -21,6 +21,7 @@ final class StageWindow: NSPanel {
         level = .statusBar + 1
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         acceptsMouseMovedEvents = true
+        title = "TinyAITool"
     }
 
     override var canBecomeKey: Bool { true }

@@ -32,7 +32,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHotkeys()
         setupServices()
         setupContextClick()
-        PermissionWindowController.shared.showOnLaunchIfNeeded()
+        greet()
+    }
+
+    /// 第一次运行这个版本：打开「开始」页（里面有权限和用法）；以后只在缺权限时提醒
+    private func greet() {
+        let key = "DidShowStartPage.1"
+        if UserDefaults.standard.bool(forKey: key) {
+            PermissionWindowController.shared.showOnLaunchIfNeeded()
+        } else {
+            UserDefaults.standard.set(true, forKey: key)
+            mainWindow.show(page: .start)
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
