@@ -579,14 +579,15 @@ struct MathLayout {
         // 括号以数学轴为中心，上下对称地包住内容
         let half = max(inner.ascent - mid, inner.descent + mid) + size * 0.06
         let b = MathBox()
+        let pad = half < size * 0.56 ? size * 0.02 : size * 0.09
         if let d = delimiter(l, half: half, mid: mid, size: size, right: false, lv) {
             b.add(d, x: 0, y: 0)
-            b.width = d.width + size * 0.03
+            b.width = d.width + pad
         }
         b.add(inner, x: b.width, y: 0)
         b.width += inner.width
         if let d = delimiter(r, half: half, mid: mid, size: size, right: true, lv) {
-            b.width += size * 0.03
+            b.width += pad
             b.add(d, x: b.width, y: 0)
             b.width += d.width
         }

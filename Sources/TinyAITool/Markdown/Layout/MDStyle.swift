@@ -77,9 +77,9 @@ final class MDStyle {
 
     func headingSize(_ level: Int) -> CGFloat {
         switch level {
-        case 1: textSize + 4.5
-        case 2: textSize + 2.5
-        case 3: textSize + 1
+        case 1: textSize + 3.5
+        case 2: textSize + 2
+        case 3: textSize + 0.5
         default: textSize
         }
     }
@@ -133,7 +133,10 @@ final class MDStyle {
         } else {
             let inList = b.nest.contains { $0.kind != .quote }
             let fromList = a.nest.contains { $0.kind != .quote }
-            if inList {
+            if inList, fromList, let x = a.nest.first(where: { $0.kind != .quote }), let y = b.nest.first(where: { $0.kind != .quote }), y.marker != nil,
+               x.kind != y.kind {
+                gap = 10 // 紧挨着的另一个列表
+            } else if inList {
                 gap = b.nest.contains { $0.marker != nil } ? (fromList ? 5 : 7) : 6
             } else {
                 gap = 11

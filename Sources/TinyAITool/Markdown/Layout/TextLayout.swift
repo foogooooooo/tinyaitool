@@ -24,8 +24,8 @@ final class TextLine {
         /// 相对行首
         let x: CGFloat
         let width: CGFloat
-        /// 上下标的基线偏移，向上为正
-        let rise: CGFloat
+        /// 最后一个字后面加的字距（行内代码的内边距）
+        let kern: CGFloat
         /// 本 run 在段落里的字符范围
         let start: Int
         let end: Int
@@ -70,7 +70,7 @@ final class TextLine {
                 style: InlineStyle(rawValue: a[NSAttributedString.Key.mdStyle] as? UInt8 ?? 0),
                 math: a[NSAttributedString.Key.mdMath] as? MathBox,
                 x: p.x, width: w,
-                rise: CGFloat((a[kCTBaselineOffsetAttributeName] as? Double) ?? 0),
+                kern: a[kCTKernAttributeName] as? CGFloat ?? 0,
                 start: base + range.location, end: base + range.location + range.length))
         }
         runs = list
@@ -192,26 +192,29 @@ struct TextLayout {
             // 每个换行符之前是一条硬行，单独断行
             var hard = start
             while hard < n, text.units[hard] != 0x0A { hard += 1 }
-            let segment = attributed(text, start, hard, spec: spec, style: style, width: width)
+            // 从段中间接着排时往前多带几个字：中英间距、标点挤压要看前一个字，不带就和整段排的差一点点
+            var base = start
+            while base > 0, start - base < 8, text.units[base - 1] != 0x0A { base -= 1 }
+            if base > 0, text.units[base] & 0xFC00 == 0xDC00 { base -= 1 }
+            let segment = attributed(text, base, hard, spec: spec, style: style, width: width)
             let setter = CTTypesetterCreateWithAttributedString(segment)
-            var at = 0
-            let count = hard - start
+            var at = start - base
+            let count = hard - base
             repeat {
                 // 行首就是行内代码：底色要往外撑一点，文字跟着往里挪
-                let inset = at < count && isCode(text, start + at) ? codePadding : 0
+                let inset = at < count && isCode(text, base + at) ? codePadding : 0
                 let len = count == 0 ? 0 : max(1, min(count - at, CTTypesetterSuggestLineBreak(setter, at, Double(width - inset))))
                 let line = CTTypesetterCreateLine(setter, CFRange(location: at, length: len))
-                let a = start + at, isLast = at + len >= count
+                let a = base + at, isLast = at + len >= count
                 let b = isLast ? hard : a + len
                 var ascent: CGFloat = 0, descent: CGFloat = 0
                 let full = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
                 let w = CGFloat(full) - CGFloat(CTLineGetTrailingWhitespaceWidth(line))
-                let (height, base) = metrics(spec, ascent: ascent, descent: descent, line: line, style: style)
+                let (height, baseline) = metrics(spec, ascent: ascent, descent: descent, line: line, style: style)
                 var x = inset
                 if spec.align != .left { x += max(0, (width - w - inset) * (spec.align == .center ? 0.5 : 1)) }
-                // 硬行的换行符算在这一行里，这样选区能选到它
-                let made = TextLine(ct: line, base: start, start: a, end: isLast && hard < n ? hard : b,
-                                    frame: CGRect(x: x, y: y, width: w, height: height), baseline: base, width: w)
+                let made = TextLine(ct: line, base: base, start: a, end: b,
+                                    frame: CGRect(x: x, y: y, width: w, height: height), baseline: baseline, width: w)
                 natural = max(natural, w + inset)
                 if lines.count < previous.count, isSame(previous[lines.count], made, text, old!.source) {
                     lines.append(previous[lines.count])
@@ -247,7 +250,9 @@ struct TextLayout {
     }
 
     private static func isSame(_ a: TextLine, _ b: TextLine, _ new: InlineText, _ old: InlineText) -> Bool {
-        guard a.start == b.start, a.end == b.end, a.frame == b.frame, a.baseline == b.baseline else { return false }
+        // 从段中间开始排，宽度会差在浮点末位
+        guard a.start == b.start, a.end == b.end, a.baseline == b.baseline, a.frame.minY == b.frame.minY, a.frame.height == b.frame.height,
+              abs(a.frame.minX - b.frame.minX) < 0.01, abs(a.width - b.width) < 0.01 else { return false }
         return new.commonPrefix(with: old) >= a.end
     }
 

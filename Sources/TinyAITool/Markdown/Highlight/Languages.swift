@@ -39,6 +39,8 @@ struct Language {
     var bangMacro = false
     var ignoresCase = false
     var isShell = false
+    /// `->` 后面是成员（C 系、PHP），不是返回类型
+    var arrowMember = false
 
     static let declaresFunction: Set<String> = ["func", "def", "fn", "function", "fun", "sub"]
     static let declaresType: Set<String> = ["class", "struct", "enum", "protocol", "interface", "trait", "impl", "extension", "actor", "typealias", "namespace"]
@@ -156,7 +158,7 @@ struct Language {
             constants: words(constants),
             lineComments: c("//"), blockComment: cBlock,
             strings: [StringRule("\""), StringRule("'")],
-            hashDirective: true)
+            hashDirective: true, arrowMember: true)
     }
 
     static let c = cLike("C", extra: "")
@@ -185,7 +187,7 @@ struct Language {
         constants: words("true false null TRUE FALSE NULL"),
         lineComments: c("//", "#"), blockComment: cBlock,
         strings: [StringRule("\"", multiline: true), StringRule("'", multiline: true)],
-        dollarIdent: true)
+        dollarIdent: true, arrowMember: true)
 
     static let html = Language(name: "HTML", family: .markup)
     static let xml = Language(name: "XML", family: .markup)

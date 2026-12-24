@@ -125,6 +125,14 @@ private struct Scan {
                 lineHead = false
                 continue
             }
+            if l.isShell, lineHead, c == 0x2E || c == 0x2F || c == 0x7E { // ./run.sh、/usr/bin/env
+                var j = i + 1
+                while j < end, Self.isIdent(s[j]) || s[j] == 0x2E || s[j] == 0x2F || s[j] == 0x2D { j += 1 }
+                add(i, j, .function)
+                i = j
+                lineHead = false
+                continue
+            }
             if CharClass.isDigit(c) || (c == 0x2E && i + 1 < end && CharClass.isDigit(s[i + 1]) && !afterDot) {
                 var j = i + 1
                 while j < end {
@@ -211,7 +219,7 @@ private struct Scan {
                 lineHead = l.isShell && kind == .keyword && Language.shellHeads.contains(word)
                 continue
             }
-            afterDot = c == 0x2E || (c == 0x3E && i > from && s[i - 1] == 0x2D) || (c == 0x3A && i > from && s[i - 1] == 0x3A)
+            afterDot = c == 0x2E || (l.arrowMember && c == 0x3E && i > from && s[i - 1] == 0x2D)
             if c != 0x2E, c != 0x3E, c != 0x3A { previous = "" }
             // 管道、分号后面又是命令
             lineHead = l.isShell && (c == 0x7C || c == 0x26 || c == 0x3B || (c == 0x28 && i > from && s[i - 1] == 0x24))
@@ -273,6 +281,12 @@ private struct Scan {
                 }
             }
             if r.escapes, s[i] == 0x5C { i += 2; continue }
+            if l.isShell, r.escapes, s[i] == 0x24, i + 1 < end, Self.isIdentStart(s[i + 1]) || s[i + 1] == 0x7B {
+                add(mark, i, .string)
+                i = shellVariable(at: i, to: end)
+                mark = i
+                continue
+            }
             i += 1
         }
         add(mark, end, .string)

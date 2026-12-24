@@ -356,7 +356,7 @@ enum MDDump {
         ("f'(x)", "f′(x)"),
         ("\\left( \\frac{1}{2} \\right)", "(1/2)"),
         ("e^{i\\pi} + 1 = 0", "e^(iπ) + 1 = 0"),
-        ("\\foo{x}", "\\foox"),
+        ("\\foo{x}", "\\foo{x}"),
         ("-1", "−1"),
     ]) func unicode(_ source: String, _ expected: String) { #expect(LaTeXParser.parse(source).unicode == expected) }
 

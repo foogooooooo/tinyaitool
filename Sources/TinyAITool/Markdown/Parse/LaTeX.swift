@@ -314,8 +314,13 @@ struct LaTeXParser {
         case "end":
             _ = braceText()
             return nil
-        default:
-            return .unknown(String(s[start..<i]))
+        default: // 不认识的命令连同参数原样留着
+            var end = i
+            while i < s.count, s[i] == "{" {
+                _ = braceText()
+                end = i
+            }
+            return .unknown(String(s[start..<end]))
         }
     }
 
