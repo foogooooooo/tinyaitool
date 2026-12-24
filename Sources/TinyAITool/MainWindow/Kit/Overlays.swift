@@ -115,7 +115,7 @@ private struct ToastView: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: item.symbol).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(color)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(.symbolEffect(.replace.downUp.wholeSymbol, options: .speed(1.7)))
             Text(item.text).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                 .id(item.id)
                 .transition(.opacity.animation(Motion.hoverIn))

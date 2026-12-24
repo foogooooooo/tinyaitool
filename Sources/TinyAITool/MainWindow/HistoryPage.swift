@@ -182,7 +182,8 @@ private struct ConversationDetail: View {
                     .transition(.asymmetric(insertion: .opacity.animation(Motion.resolve(Motion.content)), removal: .identity))
                 }
                 .clipShape(.rect(cornerRadius: Theme.radiusBlock, style: .continuous))
-            } else {
+            } else if !model.history.groups.isEmpty {
+                // 什么都没搜到时左边已经说了，这里留空
                 EmptyHint(symbol: "text.bubble", title: "选一段对话", detail: "左边点一段，这里显示完整内容。")
             }
         }
