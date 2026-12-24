@@ -56,27 +56,32 @@ enum ConversationText {
     }
 
     static func preview(_ markdown: String) -> String {
-        // 流式期间每次保存都会算，只处理开头一段
-        String(plainText(String(markdown.prefix(1200))).prefix(previewLimit))
+        String(plainText(markdown, limit: previewLimit).prefix(previewLimit))
     }
 
-    /// 去掉 Markdown 符号，压成一行
-    static func plainText(_ markdown: String) -> String {
-        let lines = markdown.split(whereSeparator: \.isNewline).compactMap { raw -> String? in
-            var line = raw.trimmingCharacters(in: .whitespaces)
-            // 代码围栏、分隔线、表格的 |---| 行
-            if line.hasPrefix("```") || line.hasPrefix("~~~") || line.wholeMatch(of: #/[-*_=|:\s]+/#) != nil { return nil }
-            line = line.replacing(#/^(?:>\s*)+/#, with: "")
-                .replacing(#/^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/#, with: "")
-            if line.hasPrefix("|") || line.hasSuffix("|") { line = line.replacingOccurrences(of: "|", with: " ") }
-            return line
-                .replacing(#/!?\[([^\]]*)\]\([^)\s]*(?:\s+"[^"]*")?\)/#) { $0.output.1 }
-                .replacing(#/\*\*|__|~~|`/#, with: "")
-                // 单个星号 / 下划线：只去掉成对包着字的，2 * 3 和 snake_case 不动
-                .replacing(#/\*(\S(?:[^*]*\S)?)\*/#) { $0.output.1 }
-                .replacing(#/(^|[\s（(，。])_(\S(?:[^_]*\S)?)_(?=$|[\s）)，。])/#) { "\($0.output.1)\($0.output.2)" }
+    /// 去掉 Markdown 符号，压成一行；凑够 `limit` 个字就停。
+    ///
+    /// 流式期间每次保存都要在主线程算一遍，所以逐字扫描，不用正则（实测差几十倍）。
+    static func plainText(_ markdown: String, limit: Int = .max) -> String {
+        var out: [Character] = []
+        var rest = markdown[...]
+        while !rest.isEmpty {
+            let raw = rest.prefix { !$0.isNewline }
+            rest = rest[raw.endIndex...].dropFirst()
+            guard let content = MarkdownLine.content(raw) else { continue }
+            for character in MarkdownLine.inline(content) {
+                // 连续空白只留一个
+                if character.isWhitespace {
+                    if out.last != " ", !out.isEmpty { out.append(" ") }
+                } else {
+                    out.append(character)
+                }
+            }
+            if out.last != " ", !out.isEmpty { out.append(" ") }
+            if out.count > limit { break }
         }
-        return lines.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if out.last == " " { out.removeLast() }
+        return String(out)
     }
 
     // MARK: - 导出
@@ -114,5 +119,95 @@ enum ConversationText {
 
     private static func clip(_ s: String, _ limit: Int) -> String {
         s.count > limit ? s.prefix(limit - 1) + "…" : s
+    }
+}
+
+/// 一行 Markdown 里去掉符号后的文字。只求摘要读着顺，不是完整的解析器。
+private enum MarkdownLine {
+    /// 去掉行首的标题、列表、引用符号。代码围栏、分隔线、表格的 `|---|` 行没有内容，返回 nil。
+    static func content(_ raw: Substring) -> ArraySlice<Character>? {
+        // 摘要只要一百多字，超长的一行不用全看
+        var line = Array(raw.prefix(2000))[...]
+        func trimStart() { line = line.drop(while: \.isWhitespace) }
+        trimStart()
+        if line.starts(with: "```") || line.starts(with: "~~~") { return nil }
+        if line.allSatisfy({ "-*_=|:".contains($0) || $0.isWhitespace }) { return nil }
+
+        while line.first == ">" {
+            line = line.dropFirst()
+            trimStart()
+        }
+        let hashes = line.prefix { $0 == "#" }.count
+        if (1...6).contains(hashes), line.dropFirst(hashes).first?.isWhitespace == true {
+            line = line.dropFirst(hashes)
+        } else if let mark = line.first, "-*+".contains(mark), line.dropFirst().first?.isWhitespace == true {
+            line = line.dropFirst()
+            trimStart()
+            if line.starts(with: "[ ] ") || line.starts(with: "[x] ") || line.starts(with: "[X] ") { line = line.dropFirst(4) }
+        } else {
+            let digits = line.prefix { $0.isASCII && $0.isNumber }.count
+            let rest = line.dropFirst(digits)
+            if (1...4).contains(digits), rest.first == "." || rest.first == ")", rest.dropFirst().first?.isWhitespace == true {
+                line = rest.dropFirst()
+            }
+        }
+        let isTable = line.first == "|" || line.last { !$0.isWhitespace } == "|"
+        return isTable ? line.map { $0 == "|" ? " " : $0 }[...] : line
+    }
+
+    /// 去掉加粗、斜体、删除线、行内代码的符号，链接和图片只留文字
+    static func inline(_ text: ArraySlice<Character>) -> [Character] {
+        var out: [Character] = []
+        var i = text.startIndex
+        // 已经打开、等着收尾的单个 * 和 _
+        var openStar = false, openUnderscore = false
+        func isWord(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber } ?? false }
+
+        while i < text.endIndex {
+            let c = text[i]
+            let previous = i > text.startIndex ? text[i - 1] : nil
+            let run = "*_~".contains(c) ? text[i...].prefix { $0 == c }.count : 1
+            let next = i + run < text.endIndex ? text[i + run] : nil
+            switch c {
+            case "`":
+                break
+            case "*", "~":
+                if run == 1 {
+                    let closes = openStar && previous?.isWhitespace == false
+                    let opens = c == "*" && next?.isWhitespace == false && text[(i + 1)...].dropFirst().contains("*")
+                    if closes { openStar = false } else if opens { openStar = true } else { out.append(c) }
+                }
+            case "_":
+                let closes = openUnderscore && !isWord(next)
+                let opens = !isWord(previous) && next?.isWhitespace == false && text[(i + run)...].contains("_")
+                if closes {
+                    openUnderscore = false
+                } else if opens {
+                    openUnderscore = true
+                } else {
+                    out += Array(repeating: c, count: run)
+                }
+            case "!" where next == "[" && link(in: text, at: i + 1) != nil:
+                break
+            case "[":
+                if let (label, end) = link(in: text, at: i) {
+                    out += inline(label)
+                    i = end
+                    continue
+                }
+                out.append(c)
+            default:
+                out.append(c)
+            }
+            i += run
+        }
+        return out
+    }
+
+    /// `[文字](地址)`：返回文字和整段结束的位置
+    private static func link(in text: ArraySlice<Character>, at start: Int) -> (label: ArraySlice<Character>, end: Int)? {
+        guard let close = text[start...].firstIndex(of: "]"), close + 1 < text.endIndex, text[close + 1] == "(",
+              let end = text[close...].firstIndex(of: ")") else { return nil }
+        return (text[(start + 1)..<close], end + 1)
     }
 }
