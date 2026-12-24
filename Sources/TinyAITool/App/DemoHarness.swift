@@ -57,6 +57,9 @@ enum DemoHarness {
     /// 系统玻璃离屏画不出来，只能看布局和文字。
     nonisolated static let isSnapshotting = ProcessInfo.processInfo.environment["TINYAI_SNAPSHOT"] != nil
 
+    /// 场景可以换成自己的画法（比如要垫一张底图）；返回 nil 就用默认的
+    static var snapshotRenderer: (() -> Data?)?
+
     private static func scheduleSnapshots() {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["TINYAI_SNAPSHOT"] else { return }
@@ -64,13 +67,14 @@ enum DemoHarness {
         let name = env["TINYAI_DEMO_SCENE"] ?? "scene", theme = env["TINYAI_DEMO_THEME"] ?? "light"
         for t in (env["TINYAI_SNAPSHOT_AT"] ?? "1").split(separator: ",").compactMap({ Double($0) }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) {
-                snapshot(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(theme)-\(t).png"))
+                let url = URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(theme)-\(t).png")
+                try? (snapshotRenderer?() ?? snapshot())?.write(to: url)
             }
         }
     }
 
-    private static func snapshot(to url: URL) {
-        guard let base = keepAlive.first?.frame else { return }
+    private static func snapshot() -> Data? {
+        guard let base = keepAlive.first?.frame else { return nil }
         let out = NSImage(size: base.size)
         out.lockFocus()
         for w in keepAlive {
@@ -80,9 +84,7 @@ enum DemoHarness {
             rep.draw(in: w.frame.offsetBy(dx: -base.minX, dy: -base.minY), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
         out.unlockFocus()
-        if let tiff = out.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-            try? png.write(to: url)
-        }
+        return out.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:])
     }
 }
 
