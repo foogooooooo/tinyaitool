@@ -52,8 +52,12 @@ final class ScreenshotController {
         var onSession: ((ScreenshotSession) -> Void)?
     }
 
-    /// 提前向系统问好屏幕列表，真正截图时更快。可在启动后、菜单打开时调用；没权限时什么都不做
-    func prewarm() { if !AppEnvironment.isDemo { ScreenFreezer.prewarm() } }
+    /// 提前向系统问好屏幕列表、备好界面，真正截图时更快。可在启动后、菜单打开时调用；没权限时什么都不做
+    func prewarm() {
+        guard !AppEnvironment.isDemo, !AppEnvironment.isRunningTests, CGPreflightScreenCaptureAccess() else { return }
+        ScreenFreezer.prewarm()
+        ScreenshotOverlayView.prewarm()
+    }
 
     func capture() async -> ScreenshotOutcome {
         // 演示和测试时绝不碰用户的屏幕

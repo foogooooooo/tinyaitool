@@ -11,6 +11,8 @@ final class ScreenshotHintModel {
 /// 顶部的提示胶囊：浮在画面上的一片玻璃
 struct ScreenshotHint: View {
     var model: ScreenshotHintModel
+    /// 四周的透明边，留给玻璃的投影
+    static let margin: CGFloat = 24
 
     var body: some View {
         HStack(spacing: 8) {
@@ -28,7 +30,7 @@ struct ScreenshotHint: View {
         .padding(.horizontal, 16)
         .frame(height: 34)
         .floatingGlass(in: .capsule)
-        .padding(24)
+        .padding(Self.margin)
         .opacity(model.isVisible ? 1 : 0)
         .offset(y: model.isVisible || model.reducesMotion ? 0 : -Motion.contentOffset)
         .scaleEffect(model.isVisible || model.reducesMotion ? 1 : 0.94, anchor: .top)

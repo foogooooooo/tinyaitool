@@ -44,6 +44,7 @@ final class ScreenshotOverlayView: NSView {
     private let hintModel = ScreenshotHintModel()
     private var hintHost: NSView?
     private var hintTimer: DispatchWorkItem?
+    private var topInset: CGFloat = 0
 
     private var link: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
@@ -69,8 +70,8 @@ final class ScreenshotOverlayView: NSView {
         canvas.layer = CALayer()
         canvas.wantsLayer = true
         addSubview(canvas)
+        self.topInset = topInset
         buildLayers(frozen)
-        buildHint(topInset: topInset)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("框选截图：拖动框选，单击截窗口，Esc 取消")
@@ -156,17 +157,21 @@ final class ScreenshotOverlayView: NSView {
         }
     }
 
-    private func buildHint(topInset: CGFloat) {
+    private func buildHint() {
         hintModel.reducesMotion = reducesMotion
         let host = NSHostingView(rootView: ScreenshotHint(model: hintModel))
         host.sizingOptions = []
-        let size = host.fittingSize
-        // 胶囊自带 24pt 透明边（留给玻璃的投影）
-        host.frame = CGRect(x: ((bounds.width - size.width) / 2).rounded(), y: bounds.height - topInset - 12 + 24 - size.height,
+        let size = host.fittingSize, margin = ScreenshotHint.margin
+        host.frame = CGRect(x: ((bounds.width - size.width) / 2).rounded(), y: bounds.height - topInset - 12 + margin - size.height,
                             width: size.width, height: size.height)
-        host.autoresizingMask = [.minYMargin]
         addSubview(host)
         hintHost = host
+    }
+
+    /// 第一次用 SwiftUI 和画光标要几十毫秒，提前做掉
+    static func prewarm() {
+        _ = NSHostingView(rootView: ScreenshotHint(model: .init())).fittingSize
+        _ = CrosshairCursor.system
     }
 
     // MARK: 出现与收场
@@ -175,11 +180,18 @@ final class ScreenshotOverlayView: NSView {
         dim.fade(to: 1, ScreenshotStyle.dimIn)
     }
 
+    /// 晚一点点再建提示胶囊，不拖慢界面出现的那一帧
     func showHint() {
-        withAnimation(reducesMotion ? Motion.reduced : Motion.popIn) { hintModel.isVisible = true }
-        let work = DispatchWorkItem { [weak self] in self?.hideHint() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.isClosing else { return }
+            self.buildHint()
+            withAnimation(self.reducesMotion ? Motion.reduced : Motion.popIn) { self.hintModel.isVisible = true }
+            let hide = DispatchWorkItem { [weak self] in self?.hideHint() }
+            self.hintTimer = hide
+            DispatchQueue.main.asyncAfter(deadline: .now() + ScreenshotStyle.hintSeconds, execute: hide)
+        }
         hintTimer = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + ScreenshotStyle.hintSeconds, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
     }
 
     func hideHint() {

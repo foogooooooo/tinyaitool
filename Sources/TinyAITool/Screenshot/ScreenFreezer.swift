@@ -66,9 +66,8 @@ enum ScreenFreezer {
         }
     }
 
-    /// 提前问好系统有哪些屏幕，真正截图时少等 30ms 左右。没有权限时什么都不做，不会弹窗
+    /// 提前问好系统有哪些屏幕，真正截图时少等 30ms 左右。调用前要确认有权限，否则系统会弹窗
     static func prewarm() {
-        guard CGPreflightScreenCaptureAccess() else { return }
         Task.detached(priority: .utility) { _ = try? await SharedContent.shared.get(fresh: false) }
     }
 

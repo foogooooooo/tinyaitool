@@ -1,5 +1,6 @@
 import AppKit
 import CoreVideo
+import ImageIO
 import UniformTypeIdentifiers
 
 /// 某块屏幕定住的画面。
@@ -54,8 +55,17 @@ struct FrozenFrame: @unchecked Sendable {
         guard let r = r.intersection(size.bounds), let part = image.cropping(to: r.cgRect) else { return nil }
         let native = Self.redraw(part, in: image.colorSpace) ?? part
         guard let forModel = Self.redraw(part, in: CGColorSpace(name: CGColorSpace.sRGB)),
-              let png = ImageAttachment.encode(forModel, as: .png) else { return nil }
+              let png = Self.png(forModel) else { return nil }
         return (native, png)
+    }
+
+    /// 只用「和上一行比」这一种过滤：整屏 3456×2234 从约 200ms 降到约 100ms，界面截图的体积还更小
+    private static func png(_ image: CGImage) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        let up = 0x10 // PNG_FILTER_UP
+        CGImageDestinationAddImage(dest, image, [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGCompressionFilter: up]] as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 
     private static func redraw(_ image: CGImage, in space: CGColorSpace?) -> CGImage? {
