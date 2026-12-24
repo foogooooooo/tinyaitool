@@ -79,7 +79,7 @@ final class ConversationStore {
             remember(id)
             return conversation
         } catch {
-            NSLog("TinyAITool: 读不出对话 \(id)：\(error)")
+            historyLog("读不出对话 \(id)：\(error)")
             let isGone = (error as? CocoaError)?.code == .fileReadNoSuchFile
             if error is DecodingError { disk.setAside(id: id) }
             // 文件坏了或没了就不再列出来；一时读不了的留着，下次还能试

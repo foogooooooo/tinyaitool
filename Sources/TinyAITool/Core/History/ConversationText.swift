@@ -96,7 +96,7 @@ enum ConversationText {
         for message in conversation.messages {
             switch message.role {
             case .user:
-                blocks.append("## 提问")
+                blocks.append("## 提问" + (message.commandLabel.map { "（\($0)）" } ?? ""))
                 blocks += message.images.map { "（图片：\($0.source ?? "未命名")，\($0.pixelWidth) × \($0.pixelHeight)）" }
                 blocks.append(message.displayText ?? message.text)
             case .assistant:

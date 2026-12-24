@@ -418,10 +418,11 @@ import Testing
         let file = directory.appendingPathComponent("history.json")
         try Data(legacy.utf8).write(to: file)
         let store = ConversationStore(directory: directory)
-        #expect(store.summaries.map(\.title) == ["这是什么", "翻译一下：hello there"])
+        #expect(store.summaries.map(\.title) == ["这是什么", "hello there"])
         #expect(store.summaries.last?.preview == "你好")
         let first = try #require(store.load(id: "legacy-h-1"))
         #expect(first.messages.map(\.text) == ["翻译一下\n\n---\nhello there", "**你好**"])
+        #expect(first.messages[0].displayText == "hello there" && first.messages[0].commandLabel == "翻译一下")
         #expect(first.createdAt == Date(timeIntervalSince1970: 1_760_000_000))
         #expect(store.load(id: "legacy-h-2")?.messages.first?.displayText?.contains("旧版没有保存") == true)
         store.delete(id: "legacy-h-1")
@@ -489,13 +490,13 @@ import Testing
         let store = ConversationStore(directory: directory)
         var c = conversation("a", "看这张图", "## 回答\n内容", images: [Sample.image("i")])
         c.messages[1].sources = [CitationSource(title: "官网 [1]", url: "https://a.com")]
-        c.messages.append(ChatMessage(role: .user, text: "继续"))
+        c.messages.append(ChatMessage(role: .user, text: "指令全文\n\n---\nhello", displayText: "hello", commandLabel: "翻译一下"))
         c.messages.append(ChatMessage(role: .assistant, text: "半截", status: .failed(ChatFailure(message: "断网了。", detail: nil, recovery: .retry))))
         store.save(c)
         let text = try #require(store.exportMarkdown(id: "a"))
         #expect(text.hasPrefix("# 看这张图\n\n> 20"))
         #expect(text.contains("\n\n## 提问\n\n（图片：截图，4 × 3）\n\n看这张图\n\n## 回答（模型）\n\n## 回答\n内容\n\n来源：\n\n1. [官网 \\[1\\]](https://a.com)\n\n"))
-        #expect(text.hasSuffix("## 回答\n\n半截\n\n> 没有完成：断网了。\n"))
+        #expect(text.hasSuffix("## 提问（翻译一下）\n\nhello\n\n## 回答\n\n半截\n\n> 没有完成：断网了。\n"))
         #expect(store.exportMarkdown(id: "没有") == nil)
     }
 

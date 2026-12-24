@@ -1,5 +1,10 @@
 import Foundation
 
+/// 文字当参数传，不当格式串：错误说明和文件名里可能有 `%`
+func historyLog(_ text: String) {
+    NSLog("%@", "TinyAITool: " + text)
+}
+
 /// 一段对话在索引里的样子。索引只是缓存：丢了、坏了、旧了都能从对话文件重建。
 struct IndexEntry: Codable, Sendable, Equatable {
     var summary: ConversationSummary
@@ -86,13 +91,13 @@ final class ConversationDisk: @unchecked Sendable {
                 switch operation {
                 case .write(let conversation, _):
                     failed.insert(conversation.id)
-                    NSLog("TinyAITool: 保存对话 \(conversation.id) 失败，稍后再试：\(error)")
-                case .patch(let id, _, _, _): NSLog("TinyAITool: 更新对话 \(id) 失败：\(error)")
-                case .delete(let id, _): NSLog("TinyAITool: 删除对话 \(id) 失败：\(error)")
-                case .deleteAll: NSLog("TinyAITool: 清空历史失败：\(error)")
-                case .writeIndex: NSLog("TinyAITool: 保存历史索引失败：\(error)")
-                case .markLegacyImported: NSLog("TinyAITool: 记录旧历史已导入失败：\(error)")
-                case .removeOrphans: NSLog("TinyAITool: 清理多余图片失败：\(error)")
+                    historyLog("保存对话 \(conversation.id) 失败，稍后再试：\(error)")
+                case .patch(let id, _, _, _): historyLog("更新对话 \(id) 失败：\(error)")
+                case .delete(let id, _): historyLog("删除对话 \(id) 失败：\(error)")
+                case .deleteAll: historyLog("清空历史失败：\(error)")
+                case .writeIndex: historyLog("保存历史索引失败：\(error)")
+                case .markLegacyImported: historyLog("记录旧历史已导入失败：\(error)")
+                case .removeOrphans: historyLog("清理多余图片失败：\(error)")
                 }
             }
         }
@@ -176,7 +181,7 @@ final class ConversationDisk: @unchecked Sendable {
                 // 映射而不是读进来，翻历史时少占内存
                 return try Data(contentsOf: self.images.appendingPathComponent(image.file), options: .mappedIfSafe)
             } catch {
-                NSLog("TinyAITool: 读不出图片 \(image.file)，略过：\(error)")
+                historyLog("读不出图片 \(image.file)，略过：\(error)")
                 return nil
             }
         }
@@ -197,7 +202,7 @@ final class ConversationDisk: @unchecked Sendable {
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: conversations.path)
         } catch {
-            NSLog("TinyAITool: 读不了历史目录：\(error)")
+            historyLog("读不了历史目录：\(error)")
         }
         let files = names.filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }
         if files.isEmpty { return [] }
@@ -207,7 +212,7 @@ final class ConversationDisk: @unchecked Sendable {
             let index = try JSONDecoder().decode(IndexFile.self, from: Data(contentsOf: indexFile))
             for item in index.items { indexed[file(item.entry.summary.id).lastPathComponent] = item }
         } catch {
-            NSLog("TinyAITool: 历史索引缺失或损坏，从 \(files.count) 个对话文件重建")
+            historyLog("历史索引缺失或损坏，从 \(files.count) 个对话文件重建")
         }
 
         var entries: [IndexEntry] = []
@@ -232,7 +237,7 @@ final class ConversationDisk: @unchecked Sendable {
             do {
                 let stored = try self.decode(urls[i])
                 guard self.file(stored.id).lastPathComponent == urls[i].lastPathComponent else {
-                    NSLog("TinyAITool: \(urls[i].lastPathComponent) 的名字和内容对不上，略过")
+                    historyLog("\(urls[i].lastPathComponent) 的名字和内容对不上，略过")
                     return
                 }
                 let conversation = stored.conversation { _ in Data() }
@@ -241,7 +246,7 @@ final class ConversationDisk: @unchecked Sendable {
             } catch is DecodingError {
                 self.setAside(urls[i])
             } catch {
-                NSLog("TinyAITool: 读不了 \(urls[i].lastPathComponent)：\(error)")
+                historyLog("读不了 \(urls[i].lastPathComponent)：\(error)")
             }
         }
         return results.values.compactMap { result in
@@ -253,13 +258,13 @@ final class ConversationDisk: @unchecked Sendable {
 
     /// 内容坏掉的文件改个名字留着，以后启动不再反复读
     func setAside(_ url: URL) {
-        NSLog("TinyAITool: 对话文件 \(url.lastPathComponent) 坏了，改名保留")
+        historyLog("对话文件 \(url.lastPathComponent) 坏了，改名保留")
         let target = url.appendingPathExtension("damaged")
         do {
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.moveItem(at: url, to: target)
         } catch {
-            NSLog("TinyAITool: 改名失败：\(error)")
+            historyLog("改名失败：\(error)")
         }
     }
 
@@ -275,7 +280,7 @@ final class ConversationDisk: @unchecked Sendable {
             let items = try JSONDecoder().decode([Lossy<HistoryItem>].self, from: Data(contentsOf: legacyFile))
             return items.compactMap(\.value).map(LegacyHistory.conversation)
         } catch {
-            NSLog("TinyAITool: 旧历史读不懂，跳过导入：\(error)")
+            historyLog("旧历史读不懂，跳过导入：\(error)")
             return []
         }
     }
@@ -296,7 +301,7 @@ final class ConversationDisk: @unchecked Sendable {
                 try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 if chmod(url.path, 0o700) != 0 { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
             } catch {
-                NSLog("TinyAITool: 准备历史目录失败：\(error)")
+                historyLog("准备历史目录失败：\(error)")
             }
         }
     }
@@ -370,10 +375,10 @@ enum LegacyHistory {
         let question = item.question.trimmingCharacters(in: .whitespacesAndNewlines)
         let context = item.contextPreview?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let note = item.hasImage ? "（当时带了一张图片，旧版没有保存）" : ""
-        let shown = [question, context, note].filter { !$0.isEmpty }.joined(separator: "\n\n")
-
         // 旧版没记是不是快捷指令：有上下文、问题又很短的，基本就是
         let isCommand = !context.isEmpty && question.count <= 12
+        // 指令名另外显示成标签，气泡里只放原文
+        let shown = [isCommand ? "" : question, context, note].filter { !$0.isEmpty }.joined(separator: "\n\n")
 
         var conversation = Conversation(
             // 固定的 id：万一导入到一半退出，下次再导也不会重复
