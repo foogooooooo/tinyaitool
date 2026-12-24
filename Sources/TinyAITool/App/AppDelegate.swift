@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if AppEnvironment.isDemo {
             registerPanelScenes()
+            registerMainWindowScenes()
             registerScreenshotScenes()
             DemoHarness.run(mainWindow: MainWindowController(actions: AppActions()))
             return

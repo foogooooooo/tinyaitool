@@ -19,6 +19,8 @@ enum DemoHarness {
         if let theme = ProcessInfo.processInfo.environment["TINYAI_DEMO_THEME"] {
             NSApp.appearance = AppTheme(rawValue: theme)?.appearance
         }
+        // 演示跑的是没打包的程序，图标要自己从仓库里拿
+        if let icon = NSImage(contentsOfFile: "Resources/AppIcon.icns") { NSApp.applicationIconImage = icon }
         scene(mainWindow)
         scheduleSnapshots()
         let seconds = Double(ProcessInfo.processInfo.environment["TINYAI_DEMO_SECONDS"] ?? "") ?? 8
