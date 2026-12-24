@@ -195,7 +195,7 @@ private struct PanelContent: View {
                 Composer().reveal(3)
             }
             .padding(.horizontal, 12)
-            .padding(.top, 2)
+            .padding(.top, panel.session.messages.isEmpty ? 2 : 8)
             .padding(.bottom, 12)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panel.ui.footerHeight = $0 }
         }
@@ -245,14 +245,13 @@ private struct DropHint: View {
     var body: some View {
         let on = panel.ui.isDropTarget
         RoundedRectangle(cornerRadius: Theme.radiusPanel - 6, style: .continuous)
+            .fill(Theme.panelSolid.opacity(0.86))
             .fill(Theme.accent.opacity(0.10))
             .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
             .overlay {
                 Label("松手放进来", systemImage: "photo.badge.plus")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 16).frame(height: 36)
-                    .floatingGlass(in: Capsule())
             }
             .padding(6)
             .opacity(on ? 1 : 0)
@@ -405,7 +404,7 @@ private struct ZoomEffect: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let iw = CGFloat(zoomed.image.pixelWidth), ih = CGFloat(zoomed.image.pixelHeight)
-        // 最多放到 1:1（按 2x 屏），最少撑满八成画面
+        // 尽量放大，但一个像素最多占一个点，再大就糊了
         let k = min(stage.width * 0.82 / iw, stage.height * 0.8 / ih, 1)
         let full = CGSize(width: iw * k, height: ih * k)
         let w = zoomed.from.width + (full.width - zoomed.from.width) * progress

@@ -240,6 +240,7 @@ private struct AnswerBlock: View {
 
             if !isRunning, !message.text.isEmpty {
                 footer
+                    .padding(.bottom, isLast ? 0 : -7)
                     .opacity(isLast || hovering || showsSources ? 1 : 0)
                     .animation(hovering ? Motion.hoverIn : Motion.hoverOut, value: hovering)
                 if showsSources { SourceList(sources: message.sources).transition(.opacity) }

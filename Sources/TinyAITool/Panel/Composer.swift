@@ -49,7 +49,7 @@ struct Composer: View {
         ComposerTextView(panel: panel, textSize: panel.textSize, maxHeight: 168, height: $textHeight, isEmpty: $isEmpty)
             .frame(height: textHeight)
             .frame(maxWidth: .infinity)
-            .alignmentGuide(.firstTextBaseline) { _ in panel.textSize * 0.95 }
+            .alignmentGuide(.firstTextBaseline) { _ in panel.textSize * 0.99 }
             .overlay(alignment: .topLeading) {
                 if isEmpty {
                     Text(placeholder)

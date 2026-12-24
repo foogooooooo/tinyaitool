@@ -20,6 +20,7 @@ enum DemoHarness {
             NSApp.appearance = AppTheme(rawValue: theme)?.appearance
         }
         scene(mainWindow)
+        scheduleSnapshots()
         let seconds = Double(ProcessInfo.processInfo.environment["TINYAI_DEMO_SECONDS"] ?? "") ?? 8
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exit(0) }
     }
@@ -49,6 +50,40 @@ enum DemoHarness {
     }
 
     static private(set) var backdropWindow: NSWindow?
+
+    // MARK: 离屏截图（屏幕锁着、录不了的时候用）
+
+    /// `TINYAI_SNAPSHOT=<目录> TINYAI_SNAPSHOT_AT=0.8,2.0`：到点把所有演示窗口画成一张 PNG。
+    /// 系统玻璃离屏画不出来，只能看布局和文字。
+    static let isSnapshotting = ProcessInfo.processInfo.environment["TINYAI_SNAPSHOT"] != nil
+
+    private static func scheduleSnapshots() {
+        let env = ProcessInfo.processInfo.environment
+        guard let dir = env["TINYAI_SNAPSHOT"] else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let name = env["TINYAI_DEMO_SCENE"] ?? "scene", theme = env["TINYAI_DEMO_THEME"] ?? "light"
+        for t in (env["TINYAI_SNAPSHOT_AT"] ?? "1").split(separator: ",").compactMap({ Double($0) }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                snapshot(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(theme)-\(t).png"))
+            }
+        }
+    }
+
+    private static func snapshot(to url: URL) {
+        guard let base = keepAlive.first?.frame else { return }
+        let out = NSImage(size: base.size)
+        out.lockFocus()
+        for w in keepAlive {
+            guard let view = w.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.layoutSubtreeIfNeeded()
+            view.cacheDisplay(in: view.bounds, to: rep)
+            rep.draw(in: w.frame.offsetBy(dx: -base.minX, dy: -base.minY), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        out.unlockFocus()
+        if let tiff = out.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: url)
+        }
+    }
 }
 
 /// 有明暗、有文字、有色块的背景，方便看玻璃的折射和可读性

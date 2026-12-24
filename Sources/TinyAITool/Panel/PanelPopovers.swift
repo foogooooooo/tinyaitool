@@ -34,7 +34,7 @@ struct PopoverLayer: View {
                     CommandsPopover()
                         .frame(width: min(340, a.width))
                         .fixedSize(horizontal: false, vertical: true)
-                        .modifier(AboveAnchor(anchor: a))
+                        .modifier(AboveAnchor(anchor: a, estimated: CGFloat(min(7, panel.config.config.commands.count)) * 43 + 12))
                 case nil:
                     EmptyView()
                 }
@@ -51,16 +51,20 @@ private extension View {
     }
 }
 
-/// 从输入框上沿往上长
+/// 从输入框上沿往上长；上面放不下（面板贴着菜单栏）就从下沿往下长
 private struct AboveAnchor: ViewModifier {
     let anchor: CGRect
-    @State private var height: CGFloat = 0
+    /// 估算值先用上，第一帧就在对的那一侧
+    var estimated: CGFloat
+    @State private var measured: CGFloat = 0
+    private var height: CGFloat { measured > 0 ? measured : estimated }
+    private var fitsAbove: Bool { anchor.minY - max(height, estimated) - 7 > 40 }
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .transition(.popover(UnitPoint(x: 0.1, y: 1)))
-            .offset(x: anchor.minX, y: anchor.minY - height - 7)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured = $0 }
+            .transition(.popover(UnitPoint(x: 0.1, y: fitsAbove ? 1 : 0)))
+            .offset(x: anchor.minX, y: fitsAbove ? anchor.minY - height - 7 : anchor.maxY + 7)
     }
 }
 

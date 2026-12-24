@@ -46,11 +46,23 @@ final class PanelMotion {
 
     private func startClock() {
         guard link == nil, let hostView else { return }
+        if DemoHarness.isSnapshotting {
+            settleOffscreen()
+            return
+        }
         let link = hostView.displayLink(target: self, selector: #selector(tick(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         lastTime = 0
         self.link = link
+    }
+
+    /// 离屏截图时屏幕不刷新，帧时钟不走：直接算到停稳
+    private func settleOffscreen() {
+        var n = 0
+        while !sim.isSettled, n < 2000 { sim.step(1 / 240); n += 1 }
+        publish()
+        if sim.phase == .hidden { onHidden?() }
     }
 
     private func stopClock() {

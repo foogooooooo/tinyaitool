@@ -121,20 +121,24 @@ private struct CommandChip: View {
             Text(command.label)
                 .font(Theme.label)
                 .foregroundStyle(panel.session.armedCommand?.id == command.id ? Theme.accent : Theme.text)
-                .opacity(showsKey ? 0.28 : 1)
-                .overlay {
-                    if showsKey, let number {
-                        Text("⌘\(number)")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Theme.accent)
-                            .transition(.scale(scale: 0.7).combined(with: .opacity))
-                    }
-                }
                 .padding(.horizontal, 11)
                 .frame(height: 27)
         }
         .buttonStyle(ThinGlassButtonStyle(isOn: panel.session.armedCommand?.id == command.id, shape: .capsule, restingFill: true))
-        .animation(Motion.resolve(Motion.hoverIn), value: showsKey)
+        .overlay(alignment: .topTrailing) {
+            if showsKey, let number {
+                Text("\(number)")
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: 17, height: 17)
+                    .background(Theme.accentFill, in: .circle)
+                    .overlay(Circle().strokeBorder(.white.opacity(0.3), lineWidth: 0.5))
+                    .offset(x: 4, y: -6)
+                    .transition(Motion.isReduced ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(Motion.resolve(Motion.popIn), value: showsKey)
         .help(number.map { "\(command.label)（⌘\($0)）" } ?? command.label)
     }
 }

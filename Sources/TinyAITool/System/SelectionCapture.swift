@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Foundation
 
+@MainActor
 final class SelectionCapture {
     static let shared = SelectionCapture()
 
@@ -11,12 +12,8 @@ final class SelectionCapture {
         let sourceApp = NSWorkspace.shared.frontmostApplication?.localizedName
 
         // 1. Try Accessibility API first (non-invasive, instant)
-        if AXIsProcessTrusted(), let axText = readSelectedTextViaAX(), !axText.isEmpty {
-            completion(CapturedContext(
-                text: axText,
-                sourceApp: sourceApp,
-                autoCommandId: nil
-            ))
+        if AXIsProcessTrusted(), let (axText, rect) = readSelectionViaAX() {
+            completion(CapturedContext(text: axText, sourceApp: sourceApp, anchorRect: rect))
             return
         }
 
@@ -33,21 +30,42 @@ final class SelectionCapture {
         captureViaSafeCopy(sourceApp: sourceApp, completion: completion)
     }
 
-    private func readSelectedTextViaAX() -> String? {
+    private func readSelectionViaAX() -> (String, CGRect?)? {
         let systemWide = AXUIElementCreateSystemWide()
-        var focusedObj: AnyObject?
-        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedObj) == .success,
-              let focusedObj
+        // 对方 App 卡住时别跟着卡
+        AXUIElementSetMessagingTimeout(systemWide, 0.35)
+        var focused: AnyObject?
+        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID()
         else { return nil }
+        let element = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.35)
 
-        let element = focusedObj as! AXUIElement
-        var selectedObj: AnyObject?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selectedObj) == .success,
-              let selected = selectedObj as? String
+        var selected: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selected) == .success,
+              let text = selected as? String, !text.trimmed.isEmpty
         else { return nil }
+        return (text, selectionRect(of: element))
+    }
 
-        let trimmed = selected.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : selected
+    /// 选中文字在屏幕上的位置（Cocoa 坐标）；很多 App 给不出来或给错，对不上光标就不用
+    private func selectionRect(of element: AXUIElement) -> CGRect? {
+        var range: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &range) == .success, let range else { return nil }
+        var bounds: AnyObject?
+        guard AXUIElementCopyParameterizedAttributeValue(element, kAXBoundsForRangeParameterizedAttribute as CFString, range, &bounds) == .success,
+              let bounds, CFGetTypeID(bounds) == AXValueGetTypeID()
+        else { return nil }
+        var rect = CGRect.zero
+        guard AXValueGetValue(bounds as! AXValue, .cgRect, &rect) else { return nil }
+        return Self.usableAnchor(axRect: rect, primaryHeight: NSScreen.screens.first?.frame.height ?? 0, mouse: NSEvent.mouseLocation)
+    }
+
+    /// AX 用左上角原点；换成 Cocoa 坐标，并丢掉明显不对的结果
+    nonisolated static func usableAnchor(axRect r: CGRect, primaryHeight: CGFloat, mouse: CGPoint) -> CGRect? {
+        guard r.width > 0, r.height > 0, r.height < 600, r.width.isFinite, r.height.isFinite else { return nil }
+        let rect = CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
+        return rect.insetBy(dx: -260, dy: -260).contains(mouse) ? rect : nil
     }
 
     private func captureViaSafeCopy(sourceApp: String?, completion: @escaping (CapturedContext) -> Void) {

@@ -31,7 +31,9 @@ enum Motion {
     static let reduced = Animation.easeOut(duration: 0.15)
 
     static var isReduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    static var isTransparencyReduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
+    static var isTransparencyReduced: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || DemoHarness.isSnapshotting
+    }
 
     /// 「减弱动态效果」时自动换成短淡入
     static func resolve(_ animation: Animation) -> Animation { isReduced ? reduced : animation }
