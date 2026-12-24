@@ -128,8 +128,8 @@ struct StageGeometry: Equatable {
     @MainActor init(screen: NSScreen) {
         frame = screen.frame
         let top = screen.frame.maxY - screen.visibleFrame.maxY
-        // 菜单栏自动隐藏时 top 为 0，用刘海高度或系统厚度
-        barHeight = top > 4 ? top : max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
+        // 全屏 / 菜单栏自动隐藏时没有菜单栏：从刘海或屏幕上沿掉下来
+        barHeight = top > 4 ? top : screen.safeAreaInsets.top
         bottomInset = screen.visibleFrame.minY - screen.frame.minY
         leftInset = screen.visibleFrame.minX - screen.frame.minX
         rightInset = screen.frame.maxX - screen.visibleFrame.maxX
@@ -190,8 +190,8 @@ final class PanelController {
     /// 上沿想待的位置（内容变高时可能临时被顶上去）
     private var wantedTop: CGFloat = 0
     private var centerX: CGFloat = 0
-    private var outsideMonitor: Any?
-    private var dragStart: (centerX: CGFloat, top: CGFloat)?
+    private var outsideMonitors: [Any] = []
+    private var dragStart: (mouse: CGPoint, centerX: CGFloat, top: CGFloat)?
     private var resizeStart: (centerX: CGFloat, width: CGFloat)?
     private var isPickingFiles = false
 
@@ -202,7 +202,6 @@ final class PanelController {
     /// 水滴离开 / 回到图标
     var onDrop: (() -> Void)?
     var onAbsorbed: (() -> Void)?
-    var onVisibilityChange: ((Bool) -> Void)?
     /// 演示时不抢键盘、不装全局监听
     private let isDemo: Bool
 
@@ -216,6 +215,8 @@ final class PanelController {
         window = StageWindow(frame: g.frame)
         host = StageHostingView(rootView: PanelStage(panel: context))
         window.contentView = host
+        // 先排一次版，第一次打开时高度就是准的
+        host.layoutSubtreeIfNeeded()
         motion.hostView = host
         ui.width = config.config.panelWidth
         wire()
@@ -228,14 +229,19 @@ final class PanelController {
 
     // MARK: - 开合
 
-    /// 点图标：开着就收，收到一半就原地反向打开
+    /// 开着就收，收到一半就原地反向打开
     func toggle(_ placement: Placement = .icon) {
         if isVisible { close() } else { show(placement) }
     }
 
+    /// 快捷键：固定着但键盘在别的 App 里时，先把键盘拿回来，而不是收起
+    func toggleFromHotkey(_ placement: Placement) {
+        if isVisible, ui.isPinned, !window.isKeyWindow { takeKeyboard() } else { toggle(placement) }
+    }
+
     func show(_ placement: Placement = .icon) {
         if isVisible {
-            focusInput()
+            takeKeyboard()
             return
         }
         isVisible = true
@@ -248,11 +254,9 @@ final class PanelController {
         if isDemo {
             DemoHarness.present(window)
         } else {
-            window.makeKeyAndOrderFront(nil)
-            installOutsideMonitor()
+            takeKeyboard()
+            installOutsideMonitors()
         }
-        focusInput()
-        onVisibilityChange?(true)
     }
 
     /// 带着内容打开；面板已经开着就追加进去
@@ -269,24 +273,35 @@ final class PanelController {
         ui.closeZoom()
         ui.isPinned = false
         ui.isCommandHeld = false
-        removeOutsideMonitor()
+        removeOutsideMonitors()
         session.panelDidHide()
         motion.close()
-        // 键盘立刻还给原来的 App，不等动画
-        if !isDemo { window.resignKey() }
-        onVisibilityChange?(false)
+        if !isDemo { returnKeyboard() }
+    }
+
+    private func takeKeyboard() {
+        guard !isDemo else { return }
+        window.makeKeyAndOrderFront(nil)
+        focusInput()
+    }
+
+    /// 键盘立刻还给原来的 App，不等收起动画放完。
+    /// 非激活面板只有撤下来才会真正交出键盘，所以撤下后马上以「不接键盘」的方式放回去。
+    private func returnKeyboard() {
+        guard window.isKeyWindow else { return }
+        window.orderOut(nil)
+        window.orderFrontRegardless()
     }
 
     /// 截图前后临时撤下，不播动画、不算「收起」
     func setTemporarilyHidden(_ hidden: Bool) {
         guard isVisible else { return }
         if hidden {
-            removeOutsideMonitor()
+            removeOutsideMonitors()
             window.orderOut(nil)
         } else {
-            window.makeKeyAndOrderFront(nil)
-            installOutsideMonitor()
-            focusInput()
+            takeKeyboard()
+            installOutsideMonitors()
         }
     }
 
@@ -395,6 +410,7 @@ final class PanelController {
     }
 
     private func wire() {
+        ui.onPopoverClosed = { [weak self] in self?.focusInput() }
         motion.onHidden = { [weak self] in
             guard let self, !self.isVisible else { return }
             self.window.orderOut(nil)
@@ -437,9 +453,9 @@ final class PanelController {
             focusInput: { [weak self] in self?.focusInput() },
             dragBegan: { [weak self] in
                 guard let self else { return }
-                self.dragStart = (self.centerX, self.currentRest().top)
+                self.dragStart = (NSEvent.mouseLocation, self.centerX, self.currentRest().top)
             },
-            dragMoved: { [weak self] in self?.drag($0) },
+            dragMoved: { [weak self] in self?.drag() },
             dragEnded: { [weak self] in self?.endDrag() },
             resizeWidth: { [weak self] in self?.resize($0, $1) },
             resizeEnded: { [weak self] in
@@ -455,22 +471,35 @@ final class PanelController {
         close()
     }
 
-    private func installOutsideMonitor() {
-        guard outsideMonitor == nil else { return }
-        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+    private func installOutsideMonitors() {
+        guard outsideMonitors.isEmpty else { return }
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        // 别的 App
+        let global = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
             MainActor.assumeIsolated { self?.clickedOutside() }
         }
+        // 自己的主界面、设置窗（顶栏图标除外，它自己负责开合）
+        let local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            MainActor.assumeIsolated {
+                if let self, let w = event.window, w !== self.window, w.styleMask.contains(.titled) { self.clickedOutside() }
+            }
+            return event
+        }
+        outsideMonitors = [global, local].compactMap { $0 }
     }
 
-    private func removeOutsideMonitor() {
-        if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
-        outsideMonitor = nil
+    private func removeOutsideMonitors() {
+        outsideMonitors.forEach(NSEvent.removeMonitor)
+        outsideMonitors = []
     }
 
     // MARK: - 拖动和改宽度
 
-    private func drag(_ t: CGSize) {
+    private func drag() {
+        let mouse = NSEvent.mouseLocation
+        moveStageIfNeeded(to: mouse)
         guard let dragStart else { return }
+        let t = CGSize(width: mouse.x - dragStart.mouse.x, height: dragStart.mouse.y - mouse.y)
         centerX = dragStart.centerX + t.width
         wantedTop = max(geometry.barHeight, dragStart.top + t.height)
         if !ui.isPinned, hypot(t.width, t.height) > 24 {
@@ -478,6 +507,18 @@ final class PanelController {
         }
         // 跟手：不夹边、不缓动
         motion.setRest(.init(centerX: centerX, top: wantedTop, width: ui.width, height: naturalHeight().rounded()), animated: false)
+    }
+
+    /// 拖到另一块屏幕上：舞台跟过去，坐标换算成新屏幕的，画面位置不变
+    private func moveStageIfNeeded(to mouse: CGPoint) {
+        guard !isDemo, !NSMouseInRect(mouse, geometry.frame, false),
+              let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) else { return }
+        let old = geometry
+        geometry = StageGeometry(screen: screen)
+        dragStart?.centerX += old.frame.minX - geometry.frame.minX
+        dragStart?.top += geometry.frame.maxY - old.frame.maxY
+        ui.maxHeight = (geometry.usable.height * 0.72).rounded()
+        window.setFrame(geometry.frame, display: true)
     }
 
     private func endDrag() {
@@ -515,8 +556,7 @@ final class PanelController {
             guard let self else { return }
             self.isPickingFiles = false
             if response == .OK { self.session.addImages(open.urls.compactMap(PasteboardImages.load)) }
-            self.window.makeKeyAndOrderFront(nil)
-            self.focusInput()
+            self.takeKeyboard()
         }
     }
 }

@@ -44,6 +44,8 @@ final class PanelUI {
     /// 面板最高能到多少（屏幕可用高度的 72%）
     var maxHeight: CGFloat = 640
 
+    /// 键盘还给输入框
+    @ObservationIgnored var onPopoverClosed: (() -> Void)?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
     func toggle(_ p: Popover) { popover == p ? closePopover() : open(p) }
@@ -57,6 +59,7 @@ final class PanelUI {
     func closePopover() {
         guard popover != nil else { return }
         withAnimation(Motion.isReduced ? Motion.reduced : Motion.popOut) { popover = nil }
+        onPopoverClosed?()
     }
 
     // MARK: 图片
@@ -126,7 +129,7 @@ struct PanelActions {
     var pickImages: () -> Void = {}
     var focusInput: () -> Void = {}
     var dragBegan: () -> Void = {}
-    var dragMoved: (CGSize) -> Void = { _ in }
+    var dragMoved: () -> Void = {}
     var dragEnded: () -> Void = {}
     /// 拖左右边 / 下角改宽度：哪一边、从按下起的横向位移
     var resizeWidth: (HorizontalEdge, CGFloat) -> Void = { _, _ in }

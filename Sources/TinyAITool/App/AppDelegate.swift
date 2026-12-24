@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch action {
             case .askSelection: self.askSelection()
             case .screenshot: self.startScreenshot()
-            case .togglePanel: self.panel.toggle(self.hotkeyPlacement)
+            case .togglePanel: self.panel.toggleFromHotkey(self.hotkeyPlacement)
             }
         }
         HotkeyManager.shared.reload()

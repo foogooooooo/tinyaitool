@@ -13,10 +13,7 @@ struct PopoverLayer: View {
                     Color.clear.contentShape(.rect)
                         .frame(width: r.width, height: r.height)
                         .offset(x: r.minX, y: r.minY)
-                        .onTapGesture {
-                            panel.ui.closePopover()
-                            panel.actions.focusInput()
-                        }
+                        .onTapGesture { panel.ui.closePopover() }
                 }
                 switch panel.ui.popover {
                 case .models:
@@ -208,7 +205,7 @@ private struct HistoryPopover: View {
                         .focused($focused)
                         .onKeyPress(.downArrow) { _ = panel.moveSelection(1); return .handled }
                         .onKeyPress(.upArrow) { _ = panel.moveSelection(-1); return .handled }
-                        .onKeyPress(.escape) { panel.escape(); panel.actions.focusInput(); return .handled }
+                        .onKeyPress(.escape) { panel.escape(); return .handled }
                         .onSubmit { _ = panel.confirmPopover() }
                     if !ui.historyQuery.isEmpty {
                         Button { ui.historyQuery = "" } label: {

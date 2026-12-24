@@ -37,12 +37,12 @@ struct PanelHeader: View {
 
     private var drag: some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(PanelUI.stageSpace))
-            .onChanged {
+            .onChanged { _ in
                 if !isDragging {
                     isDragging = true
                     panel.actions.dragBegan()
                 }
-                panel.actions.dragMoved($0.translation)
+                panel.actions.dragMoved()
             }
             .onEnded { _ in
                 isDragging = false
