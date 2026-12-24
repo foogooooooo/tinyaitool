@@ -82,6 +82,19 @@ private final class ScriptedEngine: ChatStreaming, @unchecked Sendable {
         #expect(store.summaries.map(\.id) == [id])
     }
 
+    /// 正在生成时退出：已经出来的文字要留下，下次打开算已停止
+    @Test func quittingMidAnswerKeepsPartialText() async {
+        session.setDraft("问题")
+        session.send()
+        engine.continuation?.yield(.delta("开头"))
+        await eventually { session.live.fullText == "开头" }
+        engine.continuation?.yield(.delta("，接着"))
+        await eventually { session.live.fullText == "开头，接着" }
+        session.saveBeforeQuit()
+        let saved = store.load(id: session.conversation.id)?.messages.last
+        #expect(saved?.text == "开头，接着" && saved?.status == .stopped)
+    }
+
     /// 停止时一个字都没有：提问还给输入框，不留空回答
     @Test func stopBeforeFirstTokenReturnsQuestion() {
         session.addImages([image()])

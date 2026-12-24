@@ -246,6 +246,11 @@ final class ChatSession {
         saveUnlessDeleted(copy)
     }
 
+    /// 退出时正在生成：把已经出来的部分记下
+    func saveBeforeQuit() {
+        if isBusy, let id = live.messageID { checkpoint(id) }
+    }
+
     /// 生成途中对话可能在别处被删了。这时不能写回去，否则删掉的对话会自己冒出来；
     /// 用户在这段对话里继续提问时才重新存。
     private func saveUnlessDeleted(_ conversation: Conversation) {

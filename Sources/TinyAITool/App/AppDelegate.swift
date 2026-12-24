@@ -48,6 +48,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        guard !AppEnvironment.isDemo else { return }
+        session?.saveBeforeQuit()
+        ConversationStore.shared.flush()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         mainWindow?.show()
         return true
