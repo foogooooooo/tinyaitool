@@ -166,21 +166,22 @@ private func pixelBuffer(_ image: CGImage) -> CVPixelBuffer {
 @Suite struct FrozenFrameTests {
     let size = PixelSize(width: 300, height: 200)
 
+    /// 源图用 sRGB 就不涉及换算，每个像素都必须原样
     @Test func cropIsPixelExact() throws {
-        let source = noise(size)
+        let source = noise(size, space: CGColorSpace(name: CGColorSpace.sRGB)!)
         for frame in [FrozenFrame(image: source), try #require(FrozenFrame(pixelBuffer: pixelBuffer(source)))] {
             #expect(frame.size == size)
             let r = PixelRect(x: 37, y: 11, width: 101, height: 63)
             let out = try #require(frame.crop(r))
-            #expect(out.image.width == 101 && out.image.height == 63)
-            let a = Pixels(source), b = Pixels(out.image)
+            #expect(out.width == 101 && out.height == 63)
+            let a = Pixels(source), b = Pixels(out)
             var wrong = 0
             for y in 0..<r.height { for x in 0..<r.width where a[r.x + x, r.y + y] != b[x, y] { wrong += 1 } }
             #expect(wrong == 0)
         }
     }
 
-    @Test func pngForTheModelIsConvertedToSRGBNotJustRelabelled() throws {
+    @Test func resultIsConvertedToSRGBNotJustRelabelled() throws {
         // P3 (200,100,50) 换成 sRGB 会更「极端」；直接改标签则数值不变，看起来发灰
         let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
         let ctx = CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: p3,
@@ -188,17 +189,21 @@ private func pixelBuffer(_ image: CGImage) -> CVPixelBuffer {
         let color = CGColor(colorSpace: p3, components: [200 / 255, 100 / 255, 50 / 255, 1])!
         ctx.setFillColor(color)
         ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
-        let out = try #require(FrozenFrame(image: ctx.makeImage()!).crop(.init(x: 0, y: 0, width: 40, height: 40)))
+        let image = try #require(FrozenFrame(image: ctx.makeImage()!).crop(.init(x: 0, y: 0, width: 40, height: 40)))
+        #expect(image.colorSpace?.name == CGColorSpace.sRGB)
 
-        let src = try #require(CGImageSourceCreateWithData(out.png as CFData, nil))
-        let png = try #require(CGImageSourceCreateImageAtIndex(src, 0, nil))
-        #expect(png.colorSpace?.name == CGColorSpace.sRGB)
         let want = try #require(color.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .relativeColorimetric, options: nil)?.components)
-        let got = Pixels(png)[20, 20]
-        #expect(Pixels.distance(got, .init(Int((want[0] * 255).rounded()), Int((want[1] * 255).rounded()), Int((want[2] * 255).rounded()))) <= 1)
-        #expect(got.x > 205 && got.z < 45)
-        // 飞入动画用的那张保持原来的色彩空间和数值
-        #expect(Pixels(out.image)[20, 20] == .init(200, 100, 50))
+        let expected = SIMD3(Int((want[0] * 255).rounded()), Int((want[1] * 255).rounded()), Int((want[2] * 255).rounded()))
+        #expect(expected.x > 205 && expected.z < 45)
+        #expect(Pixels.distance(Pixels(image)[20, 20], expected) <= 1)
+
+        // PNG 用到时才编码，内容和 image 一致
+        let png = ScreenshotResult(image: image, screenRect: .zero, sourceApp: nil).pngData
+        let src = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+        let decoded = try #require(CGImageSourceCreateImageAtIndex(src, 0, nil))
+        #expect(decoded.colorSpace?.name == CGColorSpace.sRGB)
+        #expect(Pixels(decoded)[20, 20] == Pixels(image)[20, 20])
+        #expect(ScreenshotResult(image: image, pngData: Data([1]), screenRect: .zero, sourceApp: nil).pngData == Data([1]))
     }
 
     @Test func cropOutsideReturnsNil() {

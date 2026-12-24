@@ -68,7 +68,7 @@ enum ScreenFreezer {
 
     /// 提前问好系统有哪些屏幕，真正截图时少等 30ms 左右。调用前要确认有权限，否则系统会弹窗
     static func prewarm() {
-        Task.detached(priority: .utility) { _ = try? await SharedContent.shared.get(fresh: false) }
+        Task.detached(priority: .utility) { _ = try? await SharedContent.shared.get(fresh: false, includesHidden: true) }
     }
 
     static func invalidate() {
@@ -145,9 +145,10 @@ actor SharedContent {
 
     private var cached: Snapshot?
 
-    func get(fresh: Bool) async throws -> Snapshot {
+    /// `includesHidden`：连没显示的窗口一起列出来，慢一点，但浮窗收着时也能找到自己
+    func get(fresh: Bool, includesHidden: Bool = false) async throws -> Snapshot {
         if !fresh, let cached { return cached }
-        let c = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let c = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: !includesHidden)
         let pid = ProcessInfo.processInfo.processIdentifier
         let snap = Snapshot(
             displays: c.displays,

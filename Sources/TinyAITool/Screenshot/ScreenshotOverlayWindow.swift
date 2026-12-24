@@ -55,7 +55,11 @@ enum OverlayRegistry {
     /// 淡出放完之后关掉
     static func close(after delay: TimeInterval) {
         let closing = windows
-        closing.forEach { $0.ignoresMouseEvents = true }
+        for w in closing {
+            w.ignoresMouseEvents = true
+            // 验收时遮罩压在壁纸下面，不能升上来
+            if w.level > ScreenshotController.fadingLevel { w.level = ScreenshotController.fadingLevel }
+        }
         deadline = CACurrentMediaTime() + delay
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { remove(closing) }
     }

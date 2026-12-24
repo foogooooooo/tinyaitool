@@ -54,7 +54,7 @@ final class Loupe {
         chrome.frame = lens.frame.insetBy(dx: -Self.margin, dy: -Self.margin)
         chrome.contents = Self.chromeTexture(scale: scale)
 
-        label.backgroundColor = NSColor(hex: 0x14171D, alpha: 0.86).cgColor
+        label.backgroundColor = NSColor(hex: 0x14171D, alpha: 0.94).cgColor
         label.cornerRadius = ScreenshotStyle.labelHeight / 2
         label.cornerCurve = .continuous
         label.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor

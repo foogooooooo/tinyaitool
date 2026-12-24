@@ -2,14 +2,23 @@ import AppKit
 import ScreenCaptureKit
 
 struct ScreenshotResult {
-    /// 显示器自己的色彩空间，和屏幕上看到的一模一样，飞入动画用它不会变色
+    /// sRGB，可以直接编码给模型
     var image: CGImage
-    /// sRGB，给模型用
-    var pngData: Data
     /// 选区在屏幕上的位置（Cocoa 全局坐标，左下为原点），飞入动画用
     var screenRect: CGRect
     /// 截到的窗口所属 App；自由框选时是选区中心所在窗口的 App
     var sourceApp: String?
+    private var encoded: Data?
+
+    init(image: CGImage, pngData: Data? = nil, screenRect: CGRect, sourceApp: String?) {
+        self.image = image
+        self.screenRect = screenRect
+        self.sourceApp = sourceApp
+        encoded = pngData
+    }
+
+    /// 用到时才编码，截图不等它。整屏约 100ms，别在主线程取
+    var pngData: Data { encoded ?? FrozenFrame.png(image) ?? Data() }
 }
 
 enum ScreenshotOutcome {
@@ -22,11 +31,12 @@ enum ScreenshotOutcome {
 /// 自己的选区界面：先定住每块屏幕的画面，再在上面选。
 ///
 /// 返回时机：`capture()` 在界面**开始淡出**时就返回（淡出还剩约 150ms），后续动画可以直接接上。
-/// 遮罩窗口的层级是 `overlayLevel`，要盖在淡出画面上面的窗口用同级或更高的层级。
+/// 淡出时遮罩降到 `fadingLevel`（刚好盖住菜单栏），浮窗比它高一级，马上就能露在上面，飞入动画不会被挡住。
 @MainActor
 final class ScreenshotController {
     static let shared = ScreenshotController()
     nonisolated static let overlayLevel = NSWindow.Level.screenSaver
+    static let fadingLevel = NSWindow.Level.statusBar
     /// 没人动超过这么久就自动取消，避免遮罩一直挂着
     private static let idleLimit: TimeInterval = 180
 
@@ -38,7 +48,7 @@ final class ScreenshotController {
     struct Timings {
         var freeze = 0.0
         var present = 0.0
-        var encode = 0.0
+        var finish = 0.0
     }
 
     /// 一次流程的外部条件。验收时换成「只截自己、压在壁纸下面」，走的仍是同一套代码
@@ -196,11 +206,10 @@ final class ScreenshotController {
         async let output = Task.detached(priority: .userInitiated) { frame.crop(rect) }.value
         try? await Task.sleep(for: .seconds(ScreenshotStyle.flash))
         let cropped = await output
-        lastTimings.encode = CACurrentMediaTime() - start
+        lastTimings.finish = CACurrentMediaTime() - start
         leave()
-        guard let cropped else { return .failed("这张截图没能保存下来，请再试一次。") }
-        return .captured(.init(image: cropped.image, pngData: cropped.png,
-                               screenRect: layout.items[i].space.cocoaRect(rect), sourceApp: app))
+        guard let cropped else { return .failed("这张截图没能取出来，请再试一次。") }
+        return .captured(.init(image: cropped, screenRect: layout.items[i].space.cocoaRect(rect), sourceApp: app))
     }
 }
 

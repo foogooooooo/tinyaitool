@@ -15,26 +15,32 @@ struct ScreenshotHint: View {
     static let margin: CGFloat = 24
 
     var body: some View {
+        label
+            .floatingGlass(in: .capsule)
+            .padding(Self.margin)
+            .opacity(model.isVisible ? 1 : 0)
+            .offset(y: model.isVisible || model.reducesMotion ? 0 : -Motion.contentOffset)
+            .scaleEffect(model.isVisible || model.reducesMotion ? 1 : 0.94, anchor: .top)
+            .accessibilityElement(children: .combine)
+    }
+
+    /// 玻璃上的文字。单独拿出来，离屏检查排版时用（系统玻璃离屏画不出来）
+    var label: some View {
         HStack(spacing: 8) {
             Text("拖动框选")
             dot
             Text("单击截窗口")
             dot
             HStack(spacing: 5) {
-                KeyCap(text: "Esc")
+                KeyCap(text: "Esc").fixedSize()
                 Text("取消")
             }
         }
         .font(Theme.label)
         .foregroundStyle(Theme.text)
+        .fixedSize()
         .padding(.horizontal, 16)
         .frame(height: 34)
-        .floatingGlass(in: .capsule)
-        .padding(Self.margin)
-        .opacity(model.isVisible ? 1 : 0)
-        .offset(y: model.isVisible || model.reducesMotion ? 0 : -Motion.contentOffset)
-        .scaleEffect(model.isVisible || model.reducesMotion ? 1 : 0.94, anchor: .top)
-        .accessibilityElement(children: .combine)
     }
 
     private var dot: some View {

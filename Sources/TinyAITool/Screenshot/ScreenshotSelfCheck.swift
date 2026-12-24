@@ -95,12 +95,14 @@ enum ScreenshotSelfCheck {
             }
         })
         let t = controller.lastTimings
-        print(String(format: "  定格 %.0fms，界面出现 %.0fms，收尾和编码 %.0fms", t.freeze * 1000, t.present * 1000, t.encode * 1000))
+        print(String(format: "  定格 %.0fms，界面出现 %.0fms，松手到返回 %.0fms", t.freeze * 1000, t.present * 1000, t.finish * 1000))
         check(t.present < 0.2, "从调用到界面出现不到 200ms")
         guard case .captured(let result) = outcome else { return check(false, "应该截到图，实际是 \(outcome)") }
         check(result.screenRect == space.cocoaRect(pick), "返回的位置正确")
-        if let before {
-            check(result.image.width == pick.width && worst(before[0].image, result.image, in: pick, times: 1, shift: pick) == 0, "裁出来的图逐像素正确")
+        if let expected = before?.first?.crop(pick) {
+            let whole = PixelRect(x: 0, y: 0, width: pick.width, height: pick.height)
+            check(result.image.width == pick.width && result.image.height == pick.height
+                && worst(expected, result.image, in: whole, times: 1) == 0, "裁出来的图逐像素正确")
         }
         try? await Task.sleep(for: .milliseconds(400))
         check(OverlayRegistry.count == 0, "遮罩已经撤掉")
@@ -119,8 +121,8 @@ enum ScreenshotSelfCheck {
         check(OverlayRegistry.count == 0, "遮罩已经撤掉")
     }
 
-    /// 两张图在 `rect` 里相差最大的通道值。`shift`：b 是从 a 的这个位置裁下来的
-    private static func worst(_ a: CGImage, _ b: CGImage, in rect: PixelRect, times k: Double, shift: PixelRect? = nil) -> Int {
+    /// 两张图在 `rect` 里相差最大的通道值，a 先乘上 `k`
+    private static func worst(_ a: CGImage, _ b: CGImage, in rect: PixelRect, times k: Double) -> Int {
         func bytes(_ image: CGImage, _ r: PixelRect) -> [UInt8] {
             var out = [UInt8](repeating: 0, count: r.width * r.height * 4)
             guard let part = image.cropping(to: r.cgRect), let space = image.colorSpace else { return out }
@@ -131,8 +133,7 @@ enum ScreenshotSelfCheck {
             }
             return out
         }
-        let rb = shift.map { rect.offset(by: .init(x: -$0.x, y: -$0.y)) } ?? rect
-        let x = bytes(a, rect), y = bytes(b, rb)
+        let x = bytes(a, rect), y = bytes(b, rect)
         var out = 0
         for i in x.indices where i % 4 != 3 { out = max(out, abs(Int((Double(x[i]) * k).rounded()) - Int(y[i]))) }
         return out
