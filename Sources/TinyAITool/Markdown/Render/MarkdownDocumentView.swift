@@ -51,6 +51,8 @@ final class MarkdownDocumentView: NSView {
     }
 
     override var isFlipped: Bool { true }
+    /// 在正文上拖是选字，不是拖窗口
+    override var mouseDownCanMoveWindow: Bool { false }
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {}
 
@@ -182,11 +184,27 @@ final class MarkdownDocumentView: NSView {
 
     private func startLink() {
         guard !timeline.isEmpty else { return stopLink() }
+        settleLater()
         guard window != nil, !manualClock, link == nil else { return }
         let l = displayLink(target: self, selector: #selector(step(_:)))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
+    }
+
+    private var isSettling = false
+
+    /// 窗口被完全盖住、屏幕休眠时 display link 不走，字会停在半透明。到该结束的时刻补一次，只补一次，不循环。
+    private func settleLater() {
+        guard !manualClock, !isSettling else { return }
+        isSettling = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, timeline.finish - clock()) + 0.03) { [weak self] in
+            guard let self else { return }
+            isSettling = false
+            guard !timeline.isEmpty else { return }
+            tick(at: clock())
+            if !timeline.isEmpty { settleLater() } // 这期间又来了新字
+        }
     }
 
     private func stopLink() {
@@ -391,34 +409,38 @@ final class MarkdownDocumentView: NSView {
         return TextPosition(block: k, unit: u, offset: o)
     }
 
-    /// 双击选词（中文按系统分词），三击选段（代码选行）
+    /// 点中的那个字。双击、三击、右键、查词用它。
+    private func character(at p: CGPoint) -> TextPosition? {
+        guard let at = position(at: p) else { return nil }
+        let b = document.blocks[at.block]
+        guard let (u, i) = b.character(CGPoint(x: p.x, y: p.y - b.top), scroll: views[at.block]?.scrollX ?? 0) else { return at }
+        return TextPosition(block: at.block, unit: u, offset: i)
+    }
+
+    /// 双击选词，三击选段（代码选行）
     private func expand(_ p: TextPosition, _ g: Granularity) -> (TextPosition, TextPosition) {
         let unit = document.blocks[p.block].units[p.unit]
-        var lo = p.offset, hi = p.offset
         let n = unit.length
-        switch g {
-        case .character: break
-        case .word where n > 0:
-            // 只取当前行，长代码不用整段分词
-            let lines = unit.string.lineRange(for: NSRange(location: min(p.offset, n - 1), length: 0))
-            let s = NSAttributedString(string: unit.string.substring(with: lines))
-            let r = s.doubleClick(at: max(0, min(p.offset - lines.location, lines.length - 1)))
-            lo = lines.location + r.location
-            hi = lo + r.length
-        case .paragraph where n > 0:
-            var isCode = false
-            if case .code = document.blocks[p.block].body { isCode = true }
-            if isCode {
-                let r = unit.string.lineRange(for: NSRange(location: min(p.offset, n - 1), length: 0))
-                lo = r.location
-                hi = r.location + r.length
-            } else {
-                lo = 0
-                hi = n
-            }
-        default: break
+        guard g != .character, n > 0 else { return (p, p) }
+        let at = min(p.offset, n - 1)
+        let line = unit.string.lineRange(for: NSRange(location: at, length: 0))
+        var r = NSRange(location: 0, length: n)
+        if g == .word { // 只看当前这一行，长代码不用整段分词
+            r = Self.word(in: unit.string.substring(with: line), at: at - line.location)
+            r.location += line.location
+        } else if case .code = document.blocks[p.block].body {
+            r = line
         }
-        return (TextPosition(block: p.block, unit: p.unit, offset: lo), TextPosition(block: p.block, unit: p.unit, offset: hi))
+        return (TextPosition(block: p.block, unit: p.unit, offset: r.location), TextPosition(block: p.block, unit: p.unit, offset: r.location + r.length))
+    }
+
+    /// 系统有两套中文分词，各有切得太碎的时候（“链|接”“加|粗”），取更长的那个
+    private static func word(in s: String, at i: Int) -> NSRange {
+        let a = NSAttributedString(string: s).doubleClick(at: i)
+        let t = CFStringTokenizerCreate(nil, s as CFString, CFRange(location: 0, length: s.utf16.count), kCFStringTokenizerUnitWordBoundary, nil)
+        guard CFStringTokenizerGoToTokenAtIndex(t, i) != [] else { return a }
+        let b = CFStringTokenizerGetCurrentTokenRange(t)
+        return b.length > a.length ? NSRange(location: b.location, length: b.length) : a
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -463,7 +485,7 @@ final class MarkdownDocumentView: NSView {
             pressedInSelection = true
             return
         }
-        let (a, b) = expand(at, granularity)
+        let (a, b) = expand(granularity == .character ? at : character(at: p) ?? at, granularity)
         origin = (a, b)
         setSelection(a, b)
     }
@@ -492,9 +514,9 @@ final class MarkdownDocumentView: NSView {
 
     private func extend(to p: CGPoint) {
         guard let at = position(at: p), let origin else { return }
-        let (a, b) = expand(at, granularity)
+        if granularity == .character { return setSelection(origin.0, at) }
+        let (a, b) = expand(character(at: p) ?? at, granularity)
         if a < origin.0 { setSelection(origin.1, a) } else { setSelection(origin.0, max(b, origin.1)) }
-        if granularity == .character { setSelection(origin.0, at) }
     }
 
     /// 拖到可见区外面时自动滚
@@ -706,7 +728,8 @@ final class MarkdownDocumentView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let p = convert(event.locationInWindow, from: nil)
-        if let at = position(at: p), !contains(at, p) { // 在没选中的地方右键：先选中那个词
+        let at = character(at: p)
+        if let at, !contains(at, p) { // 在没选中的地方右键：先选中那个词
             let (a, b) = expand(at, .word)
             setSelection(a, b)
         }
@@ -718,8 +741,13 @@ final class MarkdownDocumentView: NSView {
             if !text.contains("\n") { menu.addItem(withTitle: "查询“\(short)”", action: #selector(lookUp(_:)), keyEquivalent: "").target = self }
             menu.addItem(withTitle: "拷贝", action: #selector(copy(_:)), keyEquivalent: "").target = self
         }
+        if let at, let latex = document.blocks[at.block].units[at.unit].formulas[at.offset] {
+            let item = menu.addItem(withTitle: "拷贝 LaTeX", action: #selector(copyString(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = latex
+        }
         if let l = link(at: p) {
-            let item = menu.addItem(withTitle: "拷贝链接", action: #selector(copyLink(_:)), keyEquivalent: "")
+            let item = menu.addItem(withTitle: "拷贝链接", action: #selector(copyString(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = l.url.absoluteString
         }
@@ -727,7 +755,7 @@ final class MarkdownDocumentView: NSView {
         return menu
     }
 
-    @objc private func copyLink(_ sender: NSMenuItem) {
+    @objc private func copyString(_ sender: NSMenuItem) {
         guard let s = sender.representedObject as? String else { return }
         let board = MarkdownPasteboard.current
         board.clearContents()
@@ -747,7 +775,7 @@ final class MarkdownDocumentView: NSView {
     /// 三指轻点 / 用力点按查词
     override func quickLook(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        guard let at = position(at: p) else { return }
+        guard let at = character(at: p) else { return }
         let (a, b) = expand(at, .word)
         setSelection(a, b)
         lookUp(nil)

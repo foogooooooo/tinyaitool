@@ -182,6 +182,21 @@ final class StreamRig {
         #expect(dirty.count <= 1, "重画了 \(dirty.count) 行")
     }
 
+    /// 窗口看不见时 display link 不走，文字也要按时全部显示，并且之后不再刷新
+    @Test func hiddenWindowStillFinishes() async throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 100), styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let view = MarkdownDocumentView(frame: .zero)
+        view.reducesMotion = { false }
+        window.contentView!.addSubview(view)
+        view.apply(text: "你好，世界", isStreaming: true, textSize: 13.5)
+        view.setFrameSize(CGSize(width: 300, height: view.fit(width: 300)))
+        #expect(view.isAnimating)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(!view.isAnimating)
+        for l in view.blockViews[0]!.canvas.lineLayers { l.displayIfNeeded(); #expect(!l.isUnfinished) }
+    }
+
     /// 表格列变宽时已有的格子平滑让开；正文变长时绝不滑动
     @Test func onlyTableColumnsGlide() {
         let rig = StreamRig()

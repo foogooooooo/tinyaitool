@@ -105,16 +105,16 @@ final class TextUnit {
     /// 在块里的位置
     var origin: CGPoint
     let size: CGSize
-    /// 复制时换掉的内容：公式占位符 → LaTeX 源码
-    let replacements: [Int: String]
+    /// 公式占位符的下标 → LaTeX 源码。复制时换成一行能读的文字
+    let formulas: [Int: String]
     let links: [String]
 
-    init(string: NSString, lines: [TextLine], origin: CGPoint = .zero, size: CGSize, replacements: [Int: String] = [:], links: [String] = []) {
+    init(string: NSString, lines: [TextLine], origin: CGPoint = .zero, size: CGSize, formulas: [Int: String] = [:], links: [String] = []) {
         self.string = string
         self.lines = lines
         self.origin = origin
         self.size = size
-        self.replacements = replacements
+        self.formulas = formulas
         self.links = links
     }
 
@@ -123,11 +123,11 @@ final class TextUnit {
     func text(in range: Range<Int>) -> String {
         let r = range.clamped(to: 0..<length)
         guard !r.isEmpty else { return "" }
-        if replacements.isEmpty { return string.substring(with: NSRange(r)) }
+        if formulas.isEmpty { return string.substring(with: NSRange(r)) }
         var out = ""
         var from = r.lowerBound
-        for (k, t) in replacements.sorted(by: { $0.key < $1.key }) where r.contains(k) {
-            out += string.substring(with: NSRange(from..<k)) + t
+        for (k, t) in formulas.sorted(by: { $0.key < $1.key }) where r.contains(k) {
+            out += string.substring(with: NSRange(from..<k)) + LaTeXParser.parse(t).unicode
             from = k + 1
         }
         return out + string.substring(with: NSRange(from..<r.upperBound))
@@ -168,8 +168,8 @@ struct TextLayout {
         let string = NSString(characters: text.units, length: text.units.count)
         var lines: [TextLine] = []
         var start = 0, y: CGFloat = 0
-        var replacements: [Int: String] = [:]
-        for r in text.runs where r.math >= 0 { replacements[r.start] = "$\(text.maths[r.math])$" }
+        var formulas: [Int: String] = [:]
+        for r in text.runs where r.math >= 0 { formulas[r.start] = text.maths[r.math] }
 
         // 前面没变的行直接留用。断行会往后看几个字，所以留两行余量。
         var previous: [TextLine] = []
@@ -227,7 +227,7 @@ struct TextLayout {
             start = hard + 1
             if hard < n, start == n { break }
         }
-        let unit = TextUnit(string: string, lines: lines, size: CGSize(width: width, height: y), replacements: replacements, links: text.links)
+        let unit = TextUnit(string: string, lines: lines, size: CGSize(width: width, height: y), formulas: formulas, links: text.links)
         return TextLayout(source: text, unit: unit, width: width, naturalWidth: natural)
     }
 

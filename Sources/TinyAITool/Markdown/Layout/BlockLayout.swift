@@ -154,7 +154,7 @@ final class BlockLayout {
         let up = box.ascent.rounded(.up) + pad, down = box.descent.rounded(.up) + pad
         let x = max(0, ((width - box.width) / 2).rounded())
         let line = TextLine(ct: ct, base: 0, start: 0, end: 1, frame: CGRect(x: x, y: 0, width: box.width, height: up + down), baseline: up, width: box.width)
-        return TextUnit(string: "\u{FFFC}", lines: [line], size: CGSize(width: max(width, box.width), height: up + down), replacements: [0: "$$\(source)$$"])
+        return TextUnit(string: "\u{FFFC}", lines: [line], size: CGSize(width: max(width, box.width), height: up + down), formulas: [0: source])
     }
 
     // MARK: 坐标
@@ -175,6 +175,16 @@ final class BlockLayout {
     private func unitIndex(at p: CGPoint) -> Int? {
         if case .table(let t) = body { return t.cell(at: p) }
         return units.isEmpty ? nil : 0
+    }
+
+    /// 点中的那个字（双击选词用，不是最近的缝）。点在行尾空白处算这一行最后一个字。
+    func character(_ p: CGPoint, scroll: CGFloat) -> (unit: Int, index: Int)? {
+        guard let (k, near) = locate(p, scroll: scroll) else { return nil }
+        let u = units[k]
+        guard let l = u.lineIndex(atY: p.y - viewport.minY - u.origin.y), u.length > 0 else { return (k, near) }
+        let line = u.lines[l]
+        let x = p.x - viewport.minX + scroll - u.origin.x - line.frame.minX
+        return (k, line.character(at: x) ?? min(near, max(line.start, line.end - 1)))
     }
 
     /// 画布坐标系里某段文字被选中的矩形

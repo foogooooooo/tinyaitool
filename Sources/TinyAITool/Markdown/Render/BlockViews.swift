@@ -34,10 +34,9 @@ final class TextCanvas: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {}
-    /// 离屏截图（cacheDisplay）和打印走这里；平时由图层自己画
-    override func draw(_ dirtyRect: NSRect) { layer?.renderSublayers() }
 
     func bind(_ layout: BlockLayout) {
         units = layout.units
@@ -158,18 +157,8 @@ final class TextCanvas: NSView {
     var lineLayers: [LineLayer] { Array(layers.values) }
 }
 
-extension CALayer {
-    /// 把手工加的子图层画进当前 NSGraphicsContext
-    func renderSublayers() {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        for l in (sublayers ?? []).filter({ $0 is QuietLayer || $0 is QuietShapeLayer }).sorted(by: { $0.zPosition < $1.zPosition }) where !l.isHidden && l.opacity > 0 {
-            ctx.saveGState()
-            ctx.translateBy(x: l.frame.minX, y: l.frame.minY)
-            ctx.translateBy(x: -l.bounds.minX, y: -l.bounds.minY)
-            l.render(in: ctx)
-            ctx.restoreGState()
-        }
-    }
+private final class StillClipView: NSClipView {
+    override var mouseDownCanMoveWindow: Bool { false }
 }
 
 /// 只管横向的滚动区：竖着滚的手势原样交给外面。
@@ -178,6 +167,7 @@ final class HorizontalScrollView: NSScrollView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        contentView = StillClipView()
         drawsBackground = false
         borderType = .noBorder
         hasVerticalScroller = false
@@ -198,6 +188,8 @@ final class HorizontalScrollView: NSScrollView {
         get { .overlay }
         set { super.scrollerStyle = .overlay }
     }
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     var overflow: CGFloat { max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width) }
 
@@ -255,9 +247,9 @@ final class BlockView: NSView {
     isolated deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
 
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {}
-    override func draw(_ dirtyRect: NSRect) { layer?.renderSublayers() }
 
     /// 空白处的点击交给整篇去处理（跨块选中）
     override func hitTest(_ point: NSPoint) -> NSView? {

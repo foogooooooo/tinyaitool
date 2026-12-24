@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         mainWindow = MainWindowController(actions: AppActions())
+        registerMarkdownScenes()
         if AppEnvironment.isDemo { DemoHarness.run(mainWindow: mainWindow) }
     }
 }

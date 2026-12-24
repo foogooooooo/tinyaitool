@@ -195,3 +195,117 @@ enum MarkdownDemo {
     阿拉伯文 مرحبا بالعالم 和泰文 ภาษาไทย，组合字符 é ñ 👩🏽‍💻🇨🇳。
     """
 }
+
+// MARK: - 演示场景
+
+/// md-static：一屏看完全部元素；md-stream：模拟流式输出；md-long：长回答自动滚动
+@MainActor
+func registerMarkdownScenes() {
+    DemoHarness.scenes["md-static"] = { _ in
+        let page = HStack(alignment: .top, spacing: 14) {
+            MarkdownDemoCard(text: MarkdownDemo.text).frame(width: 520)
+            VStack(spacing: 14) {
+                MarkdownDemoCard(text: MarkdownDemo.blocks)
+            }
+            .frame(width: 520)
+            VStack(spacing: 14) {
+                MarkdownDemoCard(text: MarkdownDemo.math)
+                MarkdownDemoCard(text: MarkdownDemo.edges)
+            }
+            .frame(width: 440)
+        }
+        MarkdownDemo.show(page.padding(14), size: CGSize(width: 1550, height: 860))
+    }
+    DemoHarness.scenes["md-stream"] = { _ in
+        MarkdownDemo.show(MarkdownStreamDemo().padding(14), size: CGSize(width: 508, height: 640))
+    }
+    DemoHarness.scenes["md-long"] = { _ in
+        MarkdownDemo.show(MarkdownLongDemo().padding(14), size: CGSize(width: 588, height: 700))
+    }
+}
+
+extension MarkdownDemo {
+    /// 流式演示的内容：段落、列表、代码、表格、公式、引用都过一遍
+    static let stream = DemoChatEngine.sample + """
+
+
+    面积公式 $S = \\pi r^2$，求根公式：
+
+    $$
+    x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}
+    $$
+
+    最后 English words 也要一个一个 **smoothly** 出现，不能在换行的地方跳来跳去。
+    """
+
+    static var long: String { (1...14).map { "## 第 \($0) 节\n\n" + [text, blocks, math][$0 % 3] }.joined(separator: "\n\n") }
+
+    @MainActor
+    fileprivate static func show(_ view: some View, size: CGSize) {
+        let origin = CGPoint(x: 60, y: 40)
+        DemoHarness.backdrop(CGRect(x: origin.x - 30, y: origin.y - 30, width: size.width + 60, height: size.height + 60))
+        let w = NSWindow(contentRect: CGRect(origin: origin, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.contentView = NSHostingView(rootView: view)
+        DemoHarness.present(w)
+    }
+}
+
+private struct MarkdownDemoCard: View {
+    let text: String
+
+    var body: some View {
+        MarkdownView(text: text)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(Theme.panelSolid, in: .rect(cornerRadius: Theme.radiusBlock, style: .continuous))
+    }
+}
+
+/// 约每 28ms 到几个字，结束后同一个 MarkdownView 只切 isStreaming
+struct MarkdownStreamDemo: View {
+    @State private var text = ""
+    @State private var isStreaming = true
+    @State private var position = ScrollPosition(edge: .top)
+
+    var body: some View {
+        ScrollView {
+            MarkdownView(text: text, isStreaming: isStreaming)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+        }
+        .scrollPosition($position)
+        .onChange(of: text) { position.scrollTo(edge: .bottom) }
+        .background(Theme.panelSolid, in: .rect(cornerRadius: Theme.radiusBlock, style: .continuous))
+        .task {
+            try? await Task.sleep(for: .milliseconds(600))
+            for (k, c) in DemoChatEngine.chunks(MarkdownDemo.stream).enumerated() {
+                text += c
+                // 真实网络一阵一阵的：偶尔停一下，再连着来几段
+                try? await Task.sleep(for: .milliseconds(k % 23 == 22 ? 180 : k % 23 < 4 ? 6 : 28))
+            }
+            isStreaming = false
+        }
+    }
+}
+
+private struct MarkdownLongDemo: View {
+    @State private var position = ScrollPosition(edge: .top)
+
+    var body: some View {
+        ScrollView {
+            MarkdownView(text: MarkdownDemo.long)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+        }
+        .scrollPosition($position)
+        .background(Theme.panelSolid, in: .rect(cornerRadius: Theme.radiusBlock, style: .continuous))
+        .task {
+            try? await Task.sleep(for: .milliseconds(700))
+            withAnimation(.easeInOut(duration: 6)) { position.scrollTo(edge: .bottom) }
+        }
+    }
+}
