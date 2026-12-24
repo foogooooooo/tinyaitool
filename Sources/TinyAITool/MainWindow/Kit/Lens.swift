@@ -55,6 +55,16 @@ struct SlidingLens<ID: Hashable, Block: View>: View {
     @State private var top: CGFloat = 0
     @State private var bottom: CGFloat = 0
     @State private var placed = false
+    /// 每条边这一次用的弹簧；nil = 直接到位
+    @State private var springs = Springs()
+    @State private var settling: Task<Void, Never>?
+
+    private struct Springs {
+        var leading: Animation?
+        var trailing: Animation?
+        var top: Animation?
+        var bottom: Animation?
+    }
 
     private struct Target: Equatable {
         var id: ID?
@@ -69,10 +79,11 @@ struct SlidingLens<ID: Hashable, Block: View>: View {
                         // 拉得越长，另一个方向收得越窄一点点，像一团水
                         content.scaleEffect(squash(proxy.size))
                     }
-                    .padding(.leading, leading)
-                    .padding(.top, top)
-                    .padding(.trailing, g.size.width - trailing)
-                    .padding(.bottom, g.size.height - bottom)
+                    // 四条边必须各自挂动画：写成几个 withAnimation 会被并成同一根弹簧，就拉不长了
+                    .modifier(LensEdge(edge: .leading, inset: leading)).animation(springs.leading, value: leading)
+                    .modifier(LensEdge(edge: .top, inset: top)).animation(springs.top, value: top)
+                    .modifier(LensEdge(edge: .trailing, inset: g.size.width - trailing)).animation(springs.trailing, value: trailing)
+                    .modifier(LensEdge(edge: .bottom, inset: g.size.height - bottom)).animation(springs.bottom, value: bottom)
             }
         }
         .onAppear { snap(rect) }
@@ -92,21 +103,32 @@ struct SlidingLens<ID: Hashable, Block: View>: View {
 
     private func snap(_ r: CGRect?) {
         guard let r else { return }
-        var t = Transaction()
-        t.disablesAnimations = true
-        withTransaction(t) {
-            (leading, trailing, top, bottom) = (r.minX, r.maxX, r.minY, r.maxY)
-            placed = true
-        }
+        settling?.cancel()
+        springs = Springs()
+        (leading, trailing, top, bottom) = (r.minX, r.maxX, r.minY, r.maxY)
+        placed = true
     }
 
     private func flow(from a: CGRect, to b: CGRect) {
         let lead = Motion.resolve(Motion.slideLead), tail = Motion.resolve(Motion.slideTail)
-        withAnimation(b.maxX >= a.maxX ? lead : tail) { trailing = b.maxX }
-        withAnimation(b.minX < a.minX ? lead : tail) { leading = b.minX }
-        withAnimation(b.maxY >= a.maxY ? lead : tail) { bottom = b.maxY }
-        withAnimation(b.minY < a.minY ? lead : tail) { top = b.minY }
+        springs = Springs(leading: b.minX < a.minX ? lead : tail, trailing: b.maxX >= a.maxX ? lead : tail,
+                          top: b.minY < a.minY ? lead : tail, bottom: b.maxY >= a.maxY ? lead : tail)
+        (leading, trailing, top, bottom) = (b.minX, b.maxX, b.minY, b.maxY)
+        // 停稳后摘掉弹簧，否则改窗口大小时选中块会慢半拍
+        settling?.cancel()
+        settling = Task {
+            try? await Task.sleep(for: .seconds(0.8))
+            if !Task.isCancelled { springs = Springs() }
+        }
     }
+}
+
+/// 选中块的一条边
+private struct LensEdge: ViewModifier, Animatable {
+    let edge: Edge.Set
+    var inset: CGFloat
+    nonisolated var animatableData: CGFloat { get { inset } set { inset = newValue } }
+    func body(content: Content) -> some View { content.padding(edge, inset) }
 }
 
 /// 量出每一项在容器里的位置，配合 `SlidingLens` 用

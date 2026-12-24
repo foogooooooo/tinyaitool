@@ -34,7 +34,7 @@ struct CanvasArtView: View {
             .transition(.opacity)
         }
         .animation(Motion.resolve(Motion.canvasFade), value: art)
-        .animation(Motion.resolve(Motion.canvasFade), value: scheme)
+        .animation(Motion.resolve(Motion.themeFade), value: scheme)
         .clipped()
         .accessibilityHidden(true)
     }

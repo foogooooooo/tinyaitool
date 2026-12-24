@@ -24,6 +24,7 @@ struct StartPage: View {
     @Environment(MainWindowModel.self) private var model
     /// 还没弄好的人才需要看介绍；这次打开期间不中途撤掉，免得整页往上跳
     @State private var welcoming = false
+    @Environment(\.isPageActive) private var isActive
 
     var body: some View {
         SettingsPage(title: MainPage.start.title) {
@@ -32,7 +33,10 @@ struct StartPage: View {
             HowToSection().staggerIn(2)
             LoginItemRow().staggerIn(3)
         }
-        .onAppear { welcoming = !SetupStep.remaining(model).isEmpty }
+        .settles(on: SetupStep.remaining(model))
+        .settles(on: model.permissions.requested)
+        .settles(on: model.config.activeProfile.flatMap { model.probes.test(for: $0) })
+        .onChange(of: isActive, initial: true) { _, on in if on { welcoming = !SetupStep.remaining(model).isEmpty } }
     }
 }
 
@@ -57,9 +61,6 @@ private struct SetupCard: View {
                     .transition(.quietFade)
             }
         }
-        .animation(Motion.resolve(Motion.layout), value: folded)
-        .animation(Motion.resolve(Motion.layout), value: left)
-        .animation(Motion.resolve(Motion.layout), value: model.permissions.requested)
         .onAppear { if collapsed == nil { collapsed = left.isEmpty } }
         .onChange(of: left.isEmpty) { _, allDone in
             guard allDone else {
@@ -70,7 +71,7 @@ private struct SetupCard: View {
             // 等最后一个勾画完再收
             Task {
                 try? await Task.sleep(for: .milliseconds(900))
-                if SetupStep.remaining(model).isEmpty { collapsed = true }
+                if SetupStep.remaining(model).isEmpty { withAnimation(Motion.resolve(Motion.layout)) { collapsed = true } }
             }
         }
     }
@@ -108,7 +109,7 @@ private struct SetupCard: View {
             }
             Spacer(minLength: 12)
             if left == 0, collapsed == true {
-                GlassIconButton(symbol: "chevron.down", help: folded ? "展开看看" : "收起", size: 26, symbolSize: 11) { reopened.toggle() }
+                GlassIconButton(symbol: "chevron.down", help: folded ? "展开看看" : "收起", size: 26, symbolSize: 11) { withAnimation(Motion.resolve(Motion.layout)) { reopened.toggle() } }
                     .rotationEffect(.degrees(folded ? 0 : 180))
             }
         }
@@ -159,6 +160,8 @@ private struct StepRow: View {
                     .transition(.quietFade)
             }
         }
+        // 展开到一半时，说明不能盖到下一行上
+        .clipped()
     }
 
     /// 已经去过系统设置、还没打开成功的那个权限

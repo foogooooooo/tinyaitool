@@ -163,7 +163,8 @@ private struct TextSizeSection: View {
                 HStack(spacing: 12) {
                     Text("小").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                     GlassSlider(label: "正文字号", value: size, range: 12...17, step: 0.5) { v, final in
-                        draft = final ? nil : v
+                        // 预览多出一行时，下面的内容跟着一起往下让
+                        withAnimation(Motion.resolve(Motion.layout)) { draft = final ? nil : v }
                         if final { model.mutate { $0.textSize = v } }
                     }
                     Text("大").font(.system(size: 17)).foregroundStyle(Theme.textSecondary)
@@ -186,7 +187,6 @@ private struct TextSizeSection: View {
                 }
                 .padding(14)
                 .background(Theme.slot.opacity(0.6), in: .rect(cornerRadius: Theme.radiusControl, style: .continuous))
-                .animation(Motion.resolve(Motion.layout), value: size)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("预览")
             }

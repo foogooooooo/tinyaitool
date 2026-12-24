@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainWindowRoot: View {
     @Environment(MainWindowModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
@@ -23,30 +24,68 @@ struct MainWindowRoot: View {
         .coordinateSpace(.named(RootSpace.name))
         .ignoresSafeArea()
         .tint(Theme.accent)
+        // 换明暗时文字、卡片和底图一起过渡，不然会有一瞬间黑字压在深底上
+        .animation(Motion.resolve(Motion.themeFade), value: scheme)
     }
 }
 
-/// 换页：旧的很快让开，新的一块块原地淡入
+/// 换页：旧的很快让开，新的一块块原地淡入。
+/// 看过的页留着不拆，再切回来只是切换显示；从头搭一页要三五十毫秒，选中块滑动时会明显顿一下。
 private struct PageSwitch: View {
     let page: MainPage
+    @Environment(MainWindowModel.self) private var model
+    @State private var built: Set<MainPage> = []
 
     var body: some View {
         ZStack {
-            Group {
-                switch page {
-                case .start: StartPage()
-                case .models: ModelsPage()
-                case .shortcuts: ShortcutsPage()
-                case .commands: CommandsPage()
-                case .history: HistoryPage()
-                case .appearance: AppearancePage()
+            ForEach(MainPage.allCases) { p in
+                let on = p == page
+                if on || built.contains(p) {
+                    PageBody(page: p)
+                        .environment(\.isPageActive, on)
+                        .opacity(on ? 1 : 0)
+                        // 出现时由各块自己淡入，只有让位的那页整体淡掉
+                        .animation(on ? nil : Motion.pageOut, value: on)
+                        .allowsHitTesting(on)
+                        // 藏起来的页不能被 Tab 键走进去
+                        .disabled(!on)
+                        .accessibilityHidden(!on)
+                        .zIndex(on ? 1 : 0)
                 }
             }
-            .id(page)
-            .transition(.asymmetric(insertion: .identity, removal: .opacity))
         }
-        .animation(Motion.pageOut, value: page)
+        .onChange(of: page, initial: true) { built.insert(page) }
+        .task(id: model.isVisible) {
+            // 打开窗口、开场动画放完以后，趁空把其余几页先备好
+            guard model.isVisible, built.count < MainPage.allCases.count else { return }
+            try? await Task.sleep(for: .seconds(1.1))
+            for p in MainPage.allCases where !built.contains(p) {
+                if Task.isCancelled { return }
+                built.insert(p)
+                try? await Task.sleep(for: .milliseconds(180))
+            }
+        }
     }
+}
+
+private struct PageBody: View {
+    let page: MainPage
+
+    var body: some View {
+        switch page {
+        case .start: StartPage()
+        case .models: ModelsPage()
+        case .shortcuts: ShortcutsPage()
+        case .commands: CommandsPage()
+        case .history: HistoryPage()
+        case .appearance: AppearancePage()
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// 这一页现在是不是正显示着
+    @Entry var isPageActive = true
 }
 
 // MARK: - 侧栏

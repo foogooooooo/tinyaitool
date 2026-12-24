@@ -271,14 +271,16 @@ private struct ProfileEditor: View {
                 }
             }
             .contentBlock()
-            .animation(Motion.resolve(Motion.layout), value: preset.id)
-            .animation(Motion.resolve(Motion.layout), value: profile.vertexAuthMode)
 
             if !model.isSwitchingProvider {
                 ModelSection(profile: profile, preset: preset).transition(.quietFade)
                 TestRow(profile: profile).transition(.quietFade)
             }
         }
+        .settles(on: preset.id)
+        .settles(on: profile.vertexAuthMode)
+        .settles(on: model.localLogin.adcExists)
+        .settles(on: model.probes.fetches[profile.id])
     }
 
     private func showsKey(_ preset: ProviderPreset) -> Bool {
@@ -599,7 +601,7 @@ private struct ModelSection: View {
         let q = filter.trimmingCharacters(in: .whitespaces)
         let hits = q.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(q) }
         return VStack(spacing: 0) {
-            SearchField(placeholder: "在 \(all.count) 个模型里找", text: $filter).padding(8)
+            SearchField(placeholder: "在 \(all.count) 个模型里找", text: $filter.animation(Motion.resolve(Motion.layout))).padding(8)
             Rectangle().fill(Theme.line).frame(height: 0.5)
             if hits.isEmpty {
                 Text("没有名字里带「\(q)」的模型").font(Theme.caption).foregroundStyle(Theme.textMuted).frame(maxWidth: .infinity, minHeight: 60)
@@ -623,10 +625,18 @@ private struct ModelChip: View {
     let name: String
     let isOn: Bool
     let pick: (String) -> Void
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Button { pick(name) } label: {
-            Text(name).font(Theme.mono(11)).foregroundStyle(isOn ? Theme.accentInk : Theme.text).padding(.horizontal, 10).frame(height: 25)
+            // 深色下选中的底偏亮，蓝字压上去不清楚，改用白字
+            Text(name).font(Theme.mono(11)).foregroundStyle(isOn && scheme == .light ? Theme.accentInk : Theme.text).padding(.horizontal, 10).frame(height: 25)
+                // 白卡片上的白玻璃看不出形状，选中的再铺一层淡蓝
+                .background {
+                    Capsule().fill(Theme.accent.opacity(0.13))
+                        .overlay { Capsule().strokeBorder(Theme.accent.opacity(0.45), lineWidth: 1) }
+                        .opacity(isOn ? 1 : 0)
+                }
         }
         .buttonStyle(ThinGlassButtonStyle(isOn: isOn, shape: .capsule, restingFill: true))
         .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -637,11 +647,12 @@ private struct ModelListRow: View {
     let name: String
     let isOn: Bool
     let pick: (String) -> Void
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Button { pick(name) } label: {
             HStack {
-                Text(name).font(Theme.mono(12)).foregroundStyle(isOn ? Theme.accentInk : Theme.text).lineLimit(1).truncationMode(.middle)
+                Text(name).font(Theme.mono(12)).foregroundStyle(isOn && scheme == .light ? Theme.accentInk : Theme.text).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
                 if isOn { Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Theme.accentInk) }
             }

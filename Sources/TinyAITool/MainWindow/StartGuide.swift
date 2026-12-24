@@ -20,6 +20,7 @@ struct AppIconImage: View {
 /// 第一次打开时说清：这是什么、以后去哪找它。图标像水滴一样落下来，压扁一点再弹回。
 struct WelcomeHero: View {
     @State private var landed = 0
+    @Environment(\.isPageActive) private var isActive
 
     private struct Drop {
         var y: CGFloat = 0
@@ -61,7 +62,7 @@ struct WelcomeHero: View {
         }
         .padding(.leading, 6)
         .padding(.vertical, 4)
-        .onAppear { if !Motion.isReduced { landed += 1 } }
+        .onChange(of: isActive, initial: true) { _, on in if on, landed == 0, !Motion.isReduced { landed = 1 } }
     }
 }
 
@@ -106,6 +107,8 @@ struct PermissionGuide: View {
 
 /// 系统设置里那张列表的缩略图：指针移到 TinyAITool 那一行，把开关打开。没打勾之前隔一会儿演一遍。
 private struct SwitchSketch: View {
+    @Environment(MainWindowModel.self) private var model
+    @Environment(\.isPageActive) private var isActive
     @State private var t: CGFloat = 1
 
     var body: some View {
@@ -115,8 +118,8 @@ private struct SwitchSketch: View {
             .clipShape(.rect(cornerRadius: 9, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.line, lineWidth: 0.5))
             .accessibilityHidden(true)
-            .task {
-                guard !Motion.isReduced else { return }
+            .task(id: isActive && model.isVisible) {
+                guard isActive, model.isVisible, !Motion.isReduced else { return }
                 while !Task.isCancelled {
                     var reset = Transaction()
                     reset.disablesAnimations = true

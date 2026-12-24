@@ -215,8 +215,11 @@ struct SearchField: View {
         .animation(Motion.hoverIn, value: text.isEmpty)
         .onChange(of: wantsFocus.wrappedValue, initial: true) { _, want in
             guard want else { return }
-            focused = true
-            wantsFocus.wrappedValue = false
+            // 这一页可能刚从藏着变成显示，等它能接光标了再放
+            DispatchQueue.main.async {
+                focused = true
+                wantsFocus.wrappedValue = false
+            }
         }
     }
 }

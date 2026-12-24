@@ -34,6 +34,8 @@ struct ShortcutsPage: View {
 
             ContextMenuSection().staggerIn(3)
         }
+        .settles(on: model.hotkeyProblem?.text)
+        .settles(on: model.failedHotkeys)
     }
 }
 
@@ -54,7 +56,7 @@ private struct HotkeyRow: View {
                     .transition(.quietFade)
             }
         }
-        .animation(Motion.resolve(Motion.layout), value: problem)
+        .clipped()
     }
 
     private var problem: String? {
