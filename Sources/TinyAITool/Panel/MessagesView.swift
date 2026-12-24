@@ -3,9 +3,13 @@ import SwiftUI
 /// 消息区。没有消息时高度为 0；放不下时内部滚动，并自动跟随底部。
 struct MessagesView: View {
     @Environment(PanelContext.self) private var panel
-    @State private var position = ScrollPosition(edge: .bottom)
+    @State private var position = ScrollPosition()
     @State private var isFollowing = true
     @State private var isUserScrolling = false
+    /// 上下两头各藏着多少内容
+    @State private var hidden = Hidden()
+    /// 刚换了对话：直接停在底部，不要一路滚下去
+    @State private var openedAt = Date()
     /// 离开底部之后又来了新内容
     @State private var hasNewBelow = false
 
@@ -26,24 +30,30 @@ struct MessagesView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 let grew = height > panel.ui.messagesHeight
                 panel.ui.messagesHeight = session.messages.isEmpty ? 0 : height
-                if isFollowing { follow() } else if grew, session.isBusy { hasNewBelow = true }
+                if !isFollowing, grew, session.isBusy { hasNewBelow = true }
             }
         }
         .scrollPosition($position)
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.automatic)
-        .scrollEdgeEffectStyle(.soft, for: .vertical)
         .onScrollPhaseChange { _, phase in
             isUserScrolling = phase == .interacting || phase == .tracking || phase == .decelerating
         }
-        .onScrollGeometryChange(for: CGFloat.self) { g in
-            g.contentSize.height - g.contentOffset.y - g.containerSize.height
-        } action: { _, distance in
-            if isUserScrolling {
-                isFollowing = distance < 24
+        .onScrollGeometryChange(for: Hidden.self) { g in
+            Hidden(above: max(0, g.contentOffset.y), below: max(0, g.contentSize.height - g.contentOffset.y - g.containerSize.height))
+        } action: { old, new in
+            hidden = new
+            // 普通鼠标滚轮不一定有滚动阶段：位置往上走、又不是内容变短造成的，就是用户在翻
+            let movedUp = new.above < old.above - 0.5 && new.total > old.total - 0.5
+            if isUserScrolling || movedUp {
+                isFollowing = new.below < 24
                 if isFollowing { hasNewBelow = false }
+            } else if isFollowing, abs(new.total - old.total) > 0.5 {
+                // 内容变长、输入框长高、面板改大小，都会走到这里
+                follow()
             }
         }
+        .mask { EdgeFade(above: hidden.above, below: hidden.below) }
         .overlay(alignment: .bottom) { jumpButton }
         .onChange(of: session.messages.last?.id) {
             // 自己发了新问题，一定回到底部
@@ -54,24 +64,26 @@ struct MessagesView: View {
         .onChange(of: session.conversation.id) {
             isFollowing = true
             hasNewBelow = false
-            position.scrollTo(edge: .bottom)
+            openedAt = Date()
+            follow()
         }
     }
 
-    /// 内容放得下时不滚：上沿不动，面板往下长，新的一行自然露出来
+    /// 滚到底。按距离滚，不用「滚到底边」：那个值前后一样，第二次起系统就当没变化。
+    /// 内容放得下时距离是 0，上沿不动，面板往下长。
     private func follow() {
-        guard panel.ui.messagesHeight > panel.ui.messagesMaxHeight + 1 else { return }
-        withAnimation(Motion.resolve(Motion.layout)) { position.scrollTo(edge: .bottom) }
+        let jump = Date().timeIntervalSince(openedAt) < 0.35 || DemoHarness.isSnapshotting
+        withAnimation(jump ? nil : Motion.resolve(Motion.layout)) { position.scrollTo(y: hidden.total) }
     }
 
     private var jumpButton: some View {
-        let show = !isFollowing && panel.ui.messagesHeight > panel.ui.messagesMaxHeight + 40
+        let show = !isFollowing && hidden.below > 40
         return ZStack {
             if show {
                 Button {
                     isFollowing = true
                     hasNewBelow = false
-                    withAnimation(Motion.resolve(Motion.layout)) { position.scrollTo(edge: .bottom) }
+                    follow()
                 } label: {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 12, weight: .bold))
@@ -94,6 +106,35 @@ struct MessagesView: View {
             }
         }
         .animation(Motion.resolve(Motion.popIn), value: show)
+    }
+}
+
+/// 滚动区上下两头各藏着多少内容
+private struct Hidden: Equatable {
+    var above: CGFloat = 0
+    var below: CGFloat = 0
+    /// 滚到底时的位置
+    var total: CGFloat { above + below }
+}
+
+/// 上下边缘渐隐：藏着内容的那一头才淡，刚开始滚时慢慢出现
+private struct EdgeFade: View {
+    var above: CGFloat
+    var below: CGFloat
+    private static let height: CGFloat = 18
+
+    var body: some View {
+        VStack(spacing: 0) {
+            edge(above, .top)
+            Color.black
+            edge(below, .bottom)
+        }
+    }
+
+    private func edge(_ hidden: CGFloat, _ side: UnitPoint) -> some View {
+        LinearGradient(colors: [.black.opacity(1 - min(1, hidden / Self.height)), .black],
+                       startPoint: side, endPoint: side == .top ? .bottom : .top)
+            .frame(height: Self.height)
     }
 }
 
