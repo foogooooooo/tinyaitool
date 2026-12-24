@@ -283,6 +283,33 @@ final class StreamRig {
         w.close()
     }
 
+    /// 同上，但走真正的 SwiftUI：改状态 → 量高度 → 布局 → 更新视图
+    @Test func swiftUIUpdatePerformance() {
+        final class Box: ObservableObject { @Published var text = "" }
+        struct Root: View {
+            @ObservedObject var box: Box
+            var body: some View {
+                ScrollView { MarkdownView(text: box.text, isStreaming: true).padding(.horizontal, 14).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in } }
+                    .frame(width: 460, height: 700)
+            }
+        }
+        let box = Box()
+        while box.text.count < 20_000 { box.text += DemoChatEngine.sample + "\n\n" + MarkdownStreamingTests.document + "\n\n" }
+        let (w, h) = Offscreen.host(Root(box: box), width: 460, height: 700, dark: false)
+        let tail = Array(String(repeating: MarkdownStreamingTests.document, count: 2))
+        var times: [Double] = []
+        for k in 0..<300 {
+            let t = CACurrentMediaTime()
+            box.text += String(tail[(k * 5)..<(k * 5 + 5)])
+            h.layoutSubtreeIfNeeded()
+            times.append((CACurrentMediaTime() - t) * 1000)
+        }
+        print("实测 SwiftUI 整条更新：平均 \(String(format: "%.3f", times.reduce(0, +) / 300))ms，95% \(String(format: "%.3f", times.sorted()[285]))ms，最坏 \(String(format: "%.3f", times.max()!))ms（第 \(times.firstIndex(of: times.max()!)! + 1) 次），超过 4ms 的 \(times.count { $0 > 4 }) 次")
+        #expect(times.reduce(0, +) / 300 < 4)
+        #expect(times.sorted()[285] < 4)
+        w.close()
+    }
+
     /// 整条链路：解析 + 排版 + 建图层 + 画。2 万字，每次 5 个字，300 次。
     @Test func fullUpdatePerformance() {
         var text = ""
