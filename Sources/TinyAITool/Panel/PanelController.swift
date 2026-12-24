@@ -312,8 +312,11 @@ final class PanelController {
     }
 
     /// 截图：图片从屏幕原位置飞进附件位
-    func receive(_ shot: ScreenshotResult) {
-        guard let image = ImageAttachment(cgImage: shot.image, source: shot.sourceApp ?? "截图") else {
+    func receive(_ shot: ScreenshotResult) async {
+        // 整屏截图编码要几十毫秒，放到后台，不让正在淡出的选区界面卡住
+        let source = shot.sourceApp ?? "截图", raw = shot.image
+        let encoded = await Task.detached(priority: .userInitiated) { ImageAttachment(cgImage: raw, source: source) }.value
+        guard let image = encoded else {
             ui.show(toast: "这张截图没法读取")
             return
         }

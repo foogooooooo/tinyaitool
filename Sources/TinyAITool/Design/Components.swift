@@ -158,6 +158,7 @@ struct KeyCap: View {
         Text(text)
             .font(Theme.shortcut)
             .foregroundStyle(Theme.textMuted)
+            .fixedSize()
             .padding(.horizontal, 5)
             .frame(minWidth: 18, minHeight: 17)
             .background(Theme.slot, in: .rect(cornerRadius: 5))

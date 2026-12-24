@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if AppEnvironment.isDemo {
             registerPanelScenes()
+            registerScreenshotScenes()
             DemoHarness.run(mainWindow: MainWindowController(actions: AppActions()))
             return
         }
@@ -32,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHotkeys()
         setupServices()
         setupContextClick()
+        ScreenshotController.shared.prewarm()
         greet()
     }
 
@@ -152,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let outcome = await ScreenshotController.shared.capture()
             switch outcome {
             case .captured(let shot):
-                panel.receive(shot)
+                await panel.receive(shot)
             case .cancelled:
                 if wasOpen { panel.setTemporarilyHidden(false) }
             case .failed(let reason):

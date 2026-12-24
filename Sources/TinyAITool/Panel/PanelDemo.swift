@@ -120,7 +120,7 @@ final class PanelDemo {
     func receiveShot(_ r: CGRect) {
         let image = Self.fakeShot(CGSize(width: r.width * 2, height: r.height * 2))
         let rect = CGRect(x: screen.minX + r.minX, y: screen.maxY - r.maxY, width: r.width, height: r.height)
-        panel.receive(ScreenshotResult(image: image, pngData: Data(), screenRect: rect, sourceApp: "Safari"))
+        Task { await panel.receive(ScreenshotResult(image: image, screenRect: rect, sourceApp: "Safari")) }
     }
 
     func seedConversation() {
