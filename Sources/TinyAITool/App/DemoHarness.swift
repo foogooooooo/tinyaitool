@@ -1,0 +1,74 @@
+import AppKit
+import SwiftUI
+
+/// 演示模式的入口：`TINYAI_DEMO=1 TINYAI_DEMO_SCENE=<名字>` 启动后直接跑某个场景，用来录屏验收。
+/// 各模块自己在 `scenes` 里登记场景。窗口压在用户窗口底下，绝不 activate、绝不 makeKey。
+@MainActor
+enum DemoHarness {
+    typealias Scene = @MainActor (_ mainWindow: MainWindowController) -> Void
+
+    static var scenes: [String: Scene] = [:]
+    private static var keepAlive: [NSWindow] = []
+
+    static func run(mainWindow: MainWindowController) {
+        guard let name = ProcessInfo.processInfo.environment["TINYAI_DEMO_SCENE"] else { return }
+        guard let scene = scenes[name] else {
+            FileHandle.standardError.write(Data("没有这个场景：\(name)，可用：\(scenes.keys.sorted())\n".utf8))
+            exit(2)
+        }
+        if let theme = ProcessInfo.processInfo.environment["TINYAI_DEMO_THEME"] {
+            NSApp.appearance = AppTheme(rawValue: theme)?.appearance
+        }
+        scene(mainWindow)
+        let seconds = Double(ProcessInfo.processInfo.environment["TINYAI_DEMO_SECONDS"] ?? "") ?? 8
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exit(0) }
+    }
+
+    /// 自带背景板，压在用户所有窗口底下（录制器按进程过滤，被盖住也录得到）
+    @discardableResult
+    static func backdrop(_ rect: CGRect) -> NSWindow {
+        let w = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.level = .normal
+        w.contentView = NSHostingView(rootView: DemoBackdrop())
+        w.orderBack(nil)
+        keepAlive.append(w)
+        backdropWindow = w
+        return w
+    }
+
+    /// 把要演示的窗口放在背景板正上方、用户窗口下方，不抢焦点
+    static func present(_ window: NSWindow) {
+        window.level = .normal
+        if let backdropWindow {
+            window.order(.above, relativeTo: backdropWindow.windowNumber)
+        } else {
+            window.orderBack(nil)
+        }
+        keepAlive.append(window)
+    }
+
+    static private(set) var backdropWindow: NSWindow?
+}
+
+/// 有明暗、有文字、有色块的背景，方便看玻璃的折射和可读性
+struct DemoBackdrop: View {
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                LinearGradient(colors: [Color(nsColor: .init(hex: 0xE5ECE5)), Color(nsColor: .init(hex: 0xC2D1E0))],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle().fill(Color(nsColor: .init(hex: 0xE8A07A))).frame(width: 220).position(x: g.size.width * 0.78, y: g.size.height * 0.34)
+                Circle().fill(Color(nsColor: .init(hex: 0x4E7C9A))).frame(width: 300).position(x: g.size.width * 0.18, y: g.size.height * 0.78)
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(0..<40, id: \.self) { i in
+                        Text("第 \(i + 1) 行 · The quick brown fox jumps over the lazy dog 玻璃后面的正文用来检查可读性")
+                            .font(.system(size: 13)).foregroundStyle(.black.opacity(0.75))
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+    }
+}

@@ -1,12 +1,12 @@
 import Foundation
 
-enum APIProvider: String, Codable {
+enum APIProvider: String, Codable, Sendable {
     case gemini
     case vertex
     case openai
 }
 
-struct APIProfile: Codable, Identifiable, Equatable {
+struct APIProfile: Codable, Identifiable, Equatable, Sendable {
     var id: String
     var name: String
     var provider: APIProvider
@@ -61,21 +61,21 @@ struct APIProfile: Codable, Identifiable, Equatable {
     }
 }
 
-struct VertexADCStatus: Codable {
+struct VertexADCStatus: Codable, Equatable, Sendable {
     var adcExists: Bool
     var adcType: String?
     var detectedProject: String?
     var adcPath: String
 }
 
-struct QuickCommand: Codable, Identifiable, Equatable {
+struct QuickCommand: Codable, Identifiable, Equatable, Sendable {
     var id: String
     var label: String
     var prompt: String
     var autoWebSearch: Bool
 }
 
-struct HotkeyConfig: Codable, Equatable {
+struct HotkeyConfig: Codable, Equatable, Sendable {
     var keyCode: UInt32
     var modifiers: UInt32
     var display: String
@@ -87,7 +87,13 @@ struct HotkeyConfig: Codable, Equatable {
     }
 }
 
-struct AppConfig: Codable, Equatable {
+/// 快捷键 / 右键唤起时浮窗出现的位置
+enum PanelPlacement: String, Codable, CaseIterable, Sendable {
+    case cursor
+    case menuBar
+}
+
+struct AppConfig: Codable, Equatable, Sendable {
     var profiles: [APIProfile]
     var activeProfileId: String
     var commands: [QuickCommand]
@@ -97,6 +103,14 @@ struct AppConfig: Codable, Equatable {
     var askHotkey: HotkeyConfig
     var screenshotHotkey: HotkeyConfig
     var quickAskHotkey: HotkeyConfig
+    /// 快捷键唤起时浮窗出现在哪（点图标永远从图标落下）
+    var hotkeyPlacement: PanelPlacement = .cursor
+    /// true = ⌘Enter 发送、Enter 换行
+    var sendWithCommandEnter: Bool = false
+    /// 正文字号，12–17
+    var textSize: Double = 13.5
+    /// 用户拖过的浮窗宽度
+    var panelWidth: Double = 460
 
     init(
         profiles: [APIProfile],
@@ -132,6 +146,10 @@ struct AppConfig: Codable, Equatable {
         self.askHotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .askHotkey) ?? defaults.askHotkey
         self.screenshotHotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .screenshotHotkey) ?? defaults.screenshotHotkey
         self.quickAskHotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .quickAskHotkey) ?? defaults.quickAskHotkey
+        self.hotkeyPlacement = (try? c.decodeIfPresent(PanelPlacement.self, forKey: .hotkeyPlacement)) ?? defaults.hotkeyPlacement
+        self.sendWithCommandEnter = try c.decodeIfPresent(Bool.self, forKey: .sendWithCommandEnter) ?? defaults.sendWithCommandEnter
+        self.textSize = min(17, max(12, try c.decodeIfPresent(Double.self, forKey: .textSize) ?? defaults.textSize))
+        self.panelWidth = min(720, max(400, try c.decodeIfPresent(Double.self, forKey: .panelWidth) ?? defaults.panelWidth))
     }
 
     static func makeDefault() -> AppConfig {
@@ -217,37 +235,161 @@ struct AppConfig: Codable, Equatable {
     }
 }
 
-struct ChatMessage: Codable {
-    var role: String // "user" | "assistant"
-    var text: String
-    var imageBase64: String?
-    var imageMimeType: String?
-}
+/// 一张随消息发送的图片。`data` 是 PNG/JPEG 原始字节（Codable 时自动转 base64）。
+struct ImageAttachment: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    var data: Data
+    var mimeType: String
+    var pixelWidth: Int
+    var pixelHeight: Int
+    /// 来源：App 名、「截图」、「剪贴板」、文件名
+    var source: String?
 
-struct CapturedContext: Codable {
-    var text: String?
-    var imageBase64: String?
-    var imageMimeType: String?
-    var sourceApp: String?
-    var autoCommandId: String?
-
-    var isEmpty: Bool {
-        let hasText = !(text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        let hasImage = !(imageBase64?.isEmpty ?? true)
-        return !hasText && !hasImage
+    init(id: String = UUID().uuidString, data: Data, mimeType: String, pixelWidth: Int, pixelHeight: Int, source: String? = nil) {
+        self.id = id
+        self.data = data
+        self.mimeType = mimeType
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.source = source
     }
 }
 
-struct CitationSource: Codable {
+enum ChatRole: String, Codable, Sendable {
+    case user
+    case assistant
+}
+
+enum MessageStatus: Codable, Equatable, Sendable {
+    /// 等首字
+    case waiting
+    case streaming
+    case complete
+    /// 用户手动停止，保留半截
+    case stopped
+    case failed(ChatFailure)
+}
+
+/// 给用户看的失败说明：人话 + 能做什么
+struct ChatFailure: Codable, Equatable, Error, Sendable {
+    enum Recovery: String, Codable, Sendable {
+        case retry
+        /// 去「模型」页改 Key / 地址 / 模型名
+        case openModelSettings
+        case none
+    }
+
+    var message: String
+    /// 服务端原文，折叠显示
+    var detail: String?
+    var recovery: Recovery
+}
+
+struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    var role: ChatRole
+    /// 真正发给模型的文字
+    var text: String
+    /// 用户气泡里显示的文字；快捷指令时是「指令名 + 原文」，nil 则显示 text
+    var displayText: String?
+    /// 由哪个快捷指令发出（显示为小标签）
+    var commandLabel: String?
+    var images: [ImageAttachment]
+    var sources: [CitationSource]
+    var modelName: String?
+    var createdAt: Date
+    var status: MessageStatus
+
+    init(
+        id: String = UUID().uuidString,
+        role: ChatRole,
+        text: String,
+        displayText: String? = nil,
+        commandLabel: String? = nil,
+        images: [ImageAttachment] = [],
+        sources: [CitationSource] = [],
+        modelName: String? = nil,
+        createdAt: Date = Date(),
+        status: MessageStatus = .complete
+    ) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.displayText = displayText
+        self.commandLabel = commandLabel
+        self.images = images
+        self.sources = sources
+        self.modelName = modelName
+        self.createdAt = createdAt
+        self.status = status
+    }
+}
+
+struct Conversation: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    var title: String
+    var createdAt: Date
+    var updatedAt: Date
+    var isPinned: Bool
+    var messages: [ChatMessage]
+
+    init(
+        id: String = UUID().uuidString,
+        title: String = "",
+        createdAt: Date = Date(),
+        updatedAt: Date = Date(),
+        isPinned: Bool = false,
+        messages: [ChatMessage] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.isPinned = isPinned
+        self.messages = messages
+    }
+}
+
+/// 列表里用的摘要，不含图片和全文
+struct ConversationSummary: Codable, Identifiable, Equatable, Sendable {
+    var id: String
+    var title: String
+    /// 最后一条回答的开头，去掉 Markdown 符号
+    var preview: String
+    var modelName: String?
+    var hasImage: Bool
+    var isPinned: Bool
+    var messageCount: Int
+    var createdAt: Date
+    var updatedAt: Date
+}
+
+/// 从别的 App 带进来的内容
+struct CapturedContext: Equatable, Sendable {
+    var text: String?
+    var images: [ImageAttachment] = []
+    var sourceApp: String?
+    var autoCommandId: String?
+    /// 选中文字在屏幕上的位置（Cocoa 全局坐标），浮窗从这里绽开
+    var anchorRect: CGRect?
+
+    var isEmpty: Bool {
+        let hasText = !(text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        return !hasText && images.isEmpty
+    }
+}
+
+struct CitationSource: Codable, Equatable, Hashable, Sendable {
     var title: String
     var url: String
 }
 
-struct PermissionStatus: Codable {
+struct PermissionStatus: Codable, Equatable, Sendable {
     var accessibility: Bool
     var screenCapture: Bool
 }
 
+/// 旧版 history.json 的格式，只用于迁移
 struct HistoryItem: Codable, Identifiable {
     var id: String
     var createdAt: Double

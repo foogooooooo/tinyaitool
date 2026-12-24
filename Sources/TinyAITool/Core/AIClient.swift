@@ -1,6 +1,6 @@
 import Foundation
 
-final class AIClient {
+final class AIClient: @unchecked Sendable {
     static let shared = AIClient()
 
     private var activeTask: Task<Void, Never>?
@@ -405,20 +405,15 @@ final class AIClient {
         var contents: [[String: Any]] = []
         for msg in messages {
             var parts: [[String: Any]] = []
-            if let img = msg.imageBase64, !img.isEmpty {
-                parts.append([
-                    "inlineData": [
-                        "mimeType": msg.imageMimeType ?? "image/png",
-                        "data": img
-                    ]
-                ])
+            for img in msg.images {
+                parts.append(["inlineData": ["mimeType": img.mimeType, "data": img.data.base64EncodedString()]])
             }
             if !msg.text.isEmpty {
                 parts.append(["text": msg.text])
             }
             if !parts.isEmpty {
                 contents.append([
-                    "role": msg.role == "assistant" ? "model" : "user",
+                    "role": msg.role == .assistant ? "model" : "user",
                     "parts": parts
                 ])
             }
@@ -502,17 +497,15 @@ final class AIClient {
         }
 
         for msg in messages {
-            if let img = msg.imageBase64, !img.isEmpty {
-                let mime = msg.imageMimeType ?? "image/png"
-                var contentParts: [[String: Any]] = [
-                    ["type": "image_url", "image_url": ["url": "data:\(mime);base64,\(img)"]]
-                ]
-                if !msg.text.isEmpty {
-                    contentParts.insert(["type": "text", "text": msg.text], at: 0)
-                }
-                apiMessages.append(["role": msg.role, "content": contentParts])
+            if msg.images.isEmpty {
+                apiMessages.append(["role": msg.role.rawValue, "content": msg.text])
             } else {
-                apiMessages.append(["role": msg.role, "content": msg.text])
+                var contentParts: [[String: Any]] = []
+                if !msg.text.isEmpty { contentParts.append(["type": "text", "text": msg.text]) }
+                for img in msg.images {
+                    contentParts.append(["type": "image_url", "image_url": ["url": "data:\(img.mimeType);base64,\(img.data.base64EncodedString())"]])
+                }
+                apiMessages.append(["role": msg.role.rawValue, "content": contentParts])
             }
         }
 
@@ -616,5 +609,26 @@ final class AIClient {
             return message
         }
         return nil
+    }
+}
+
+
+extension AIClient: ChatStreaming {
+    func stream(_ request: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            DispatchQueue.main.async {
+                self.streamAsk(
+                    profile: request.profile, systemPrompt: request.systemPrompt, messages: request.messages,
+                    enableWebSearch: request.webSearch,
+                    onDelta: { continuation.yield(.delta($0)) },
+                    onSources: { continuation.yield(.sources($0)) },
+                    onDone: { continuation.finish() },
+                    onError: { continuation.finish(throwing: ChatFailure(message: $0, detail: nil, recovery: .retry)) }
+                )
+            }
+            continuation.onTermination = { reason in
+                if case .cancelled = reason { DispatchQueue.main.async { self.cancelActive() } }
+            }
+        }
     }
 }

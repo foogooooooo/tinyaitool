@@ -15,7 +15,6 @@ mkdir -p "${BUNDLE}/Contents/Resources"
 
 cp ".build/release/${APP}" "${BUNDLE}/Contents/MacOS/${APP}"
 cp "Resources/Info.plist" "${BUNDLE}/Contents/Info.plist"
-cp -R "Resources/WebUI" "${BUNDLE}/Contents/Resources/WebUI"
 
 # 签名身份：ad-hoc 签名的 designated requirement 绑定 cdhash，每次重建都会让
 # 辅助功能 / 屏幕录制授权失效。优先用钥匙串里的 Apple Development 证书，授权可跨构建保留。

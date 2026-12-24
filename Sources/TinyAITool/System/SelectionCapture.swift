@@ -7,28 +7,6 @@ final class SelectionCapture {
 
     private init() {}
 
-    func permissionStatus() -> PermissionStatus {
-        PermissionStatus(
-            accessibility: AXIsProcessTrusted(),
-            screenCapture: CGPreflightScreenCaptureAccess()
-        )
-    }
-
-    func openSystemSettings(for kind: String) {
-        let urlString: String
-        switch kind {
-        case "accessibility":
-            urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        case "screen":
-            urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-        default:
-            urlString = "x-apple.systempreferences:com.apple.preference.security"
-        }
-        if let url = URL(string: urlString) {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     func captureSelectedContext(completion: @escaping (CapturedContext) -> Void) {
         let sourceApp = NSWorkspace.shared.frontmostApplication?.localizedName
 
@@ -36,8 +14,6 @@ final class SelectionCapture {
         if AXIsProcessTrusted(), let axText = readSelectedTextViaAX(), !axText.isEmpty {
             completion(CapturedContext(
                 text: axText,
-                imageBase64: nil,
-                imageMimeType: nil,
                 sourceApp: sourceApp,
                 autoCommandId: nil
             ))
@@ -48,8 +24,6 @@ final class SelectionCapture {
         guard AXIsProcessTrusted() else {
             completion(CapturedContext(
                 text: nil,
-                imageBase64: nil,
-                imageMimeType: nil,
                 sourceApp: sourceApp,
                 autoCommandId: nil
             ))
@@ -84,14 +58,13 @@ final class SelectionCapture {
         // Small delay so the user's hotkey modifier keys (e.g. Option) settle before posting ⌘C
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
             self.postCommandC()
-            self.pollPasteboard(pb: pb, beforeCount: beforeCount, attempt: 0, maxAttempts: 12) { capturedText, imageBase64 in
+            self.pollPasteboard(pb: pb, beforeCount: beforeCount, attempt: 0, maxAttempts: 12) { capturedText, image in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
                     self.restorePasteboard(pb, items: savedItems)
                 }
                 completion(CapturedContext(
                     text: capturedText,
-                    imageBase64: imageBase64,
-                    imageMimeType: imageBase64 != nil ? "image/png" : nil,
+                    images: image.flatMap { ImageAttachment(imageData: $0, source: sourceApp) }.map { [$0] } ?? [],
                     sourceApp: sourceApp,
                     autoCommandId: nil
                 ))
@@ -104,7 +77,7 @@ final class SelectionCapture {
         beforeCount: Int,
         attempt: Int,
         maxAttempts: Int,
-        completion: @escaping (String?, String?) -> Void
+        completion: @escaping (String?, Data?) -> Void
     ) {
         if pb.changeCount != beforeCount {
             if let str = pb.string(forType: .string), !str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -112,11 +85,11 @@ final class SelectionCapture {
                 return
             }
             if let png = pb.data(forType: .png) {
-                completion(nil, Self.downscalePNGDataIfNeeded(png)?.base64EncodedString())
+                completion(nil, png)
                 return
             }
             if let tiff = pb.data(forType: .tiff), let png = Self.convertTIFFToPNG(tiff) {
-                completion(nil, Self.downscalePNGDataIfNeeded(png)?.base64EncodedString())
+                completion(nil, png)
                 return
             }
             completion(nil, nil)
@@ -167,90 +140,8 @@ final class SelectionCapture {
         pb.writeObjects(pbItems)
     }
 
-    // MARK: - Native Screenshot
-
-    func captureScreenshot(beforeCapture: () -> Void, completion: @escaping (CapturedContext?) -> Void) {
-        let sourceApp = NSWorkspace.shared.frontmostApplication?.localizedName
-        beforeCapture()
-
-        let tmpURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tinyai-shot-\(UUID().uuidString).png")
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            proc.arguments = ["-i", "-x", tmpURL.path]
-
-            do {
-                try proc.run()
-                proc.waitUntilExit()
-            } catch {
-                DispatchQueue.main.async { completion(nil) }
-                return
-            }
-
-            guard proc.terminationStatus == 0,
-                  FileManager.default.fileExists(atPath: tmpURL.path),
-                  let rawData = try? Data(contentsOf: tmpURL)
-            else {
-                try? FileManager.default.removeItem(at: tmpURL)
-                DispatchQueue.main.async { completion(nil) }
-                return
-            }
-
-            try? FileManager.default.removeItem(at: tmpURL)
-            let finalData = Self.downscalePNGDataIfNeeded(rawData) ?? rawData
-            let ctx = CapturedContext(
-                text: nil,
-                imageBase64: finalData.base64EncodedString(),
-                imageMimeType: "image/png",
-                sourceApp: sourceApp,
-                autoCommandId: nil
-            )
-            DispatchQueue.main.async { completion(ctx) }
-        }
-    }
-
-    // MARK: - Image Utilities
-
     static func convertTIFFToPNG(_ tiffData: Data) -> Data? {
         guard let rep = NSBitmapImageRep(data: tiffData) else { return nil }
         return rep.representation(using: .png, properties: [:])
-    }
-
-    static func downscalePNGDataIfNeeded(_ data: Data, maxEdge: CGFloat = 1920) -> Data? {
-        guard let image = NSImage(data: data) else { return data }
-        guard let rep = image.representations.first else { return data }
-        let width = CGFloat(rep.pixelsWide > 0 ? rep.pixelsWide : Int(image.size.width))
-        let height = CGFloat(rep.pixelsHigh > 0 ? rep.pixelsHigh : Int(image.size.height))
-        let currentMax = max(width, height)
-        if currentMax <= maxEdge || currentMax == 0 {
-            return data
-        }
-        let scale = maxEdge / currentMax
-        let targetW = max(1, Int(round(width * scale)))
-        let targetH = max(1, Int(round(height * scale)))
-
-        guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: targetW,
-            pixelsHigh: targetH,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else { return data }
-
-        bitmap.size = NSSize(width: targetW, height: targetH)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        NSGraphicsContext.current?.imageInterpolation = .high
-        image.draw(in: NSRect(x: 0, y: 0, width: targetW, height: targetH))
-        NSGraphicsContext.restoreGraphicsState()
-
-        return bitmap.representation(using: .png, properties: [:]) ?? data
     }
 }

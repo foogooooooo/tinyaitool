@@ -5,6 +5,7 @@ import Foundation
 /// 全局监听「⌃ + 鼠标右键」：吞掉这次右键（不弹系统菜单），读取当前选中文字，
 /// 然后在光标处弹出 TinyAITool 自己的小菜单（问 AI / 快捷指令 / 截图提问）。
 /// 普通右键完全不受影响。需要「辅助功能」权限才能创建 event tap。
+@MainActor
 final class ContextClickMonitor {
     /// 用户在小菜单里选了「问 AI」(commandId == nil) 或某个快捷指令
     var onAsk: ((CapturedContext, String?) -> Void)?
@@ -23,10 +24,11 @@ final class ContextClickMonitor {
             // 还没授权辅助功能：每 3 秒重试一次，授权后自动生效，无需重启 App
             retryTimer?.invalidate()
             retryTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] timer in
-                guard let self else { timer.invalidate(); return }
-                if self.installTap() {
-                    timer.invalidate()
-                    self.retryTimer = nil
+                MainActor.assumeIsolated {
+                    guard let self, !self.installTap() else {
+                        timer.invalidate()
+                        return
+                    }
                 }
             }
         }
@@ -43,8 +45,10 @@ final class ContextClickMonitor {
             eventsOfInterest: CGEventMask(mask),
             callback: { _, type, event, userInfo -> Unmanaged<CGEvent>? in
                 guard let userInfo else { return Unmanaged.passUnretained(event) }
-                let monitor = Unmanaged<ContextClickMonitor>.fromOpaque(userInfo).takeUnretainedValue()
-                return monitor.handle(type: type, event: event)
+                // tap 挂在主 runloop 上，回调一定在主线程
+                return MainActor.assumeIsolated {
+                    Unmanaged<ContextClickMonitor>.fromOpaque(userInfo).takeUnretainedValue().handle(type: type, event: event)
+                }
             },
             userInfo: selfPtr
         ) else { return false }
@@ -97,49 +101,40 @@ final class ContextClickMonitor {
     private func showMenu(context: CapturedContext, at point: NSPoint) {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        let hasText = !(context.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
 
-        let askTitle = hasText ? "问 AI" : "问 AI（未读到选中文字）"
-        let ask = ClosureMenuItem(title: askTitle) { [weak self] in
+        menu.addItem(ClosureMenuItem(title: context.isEmpty ? "问 AI（没读到选中文字）" : "问 AI", symbol: "sparkles") { [weak self] in
             self?.onAsk?(context, nil)
-        }
-        menu.addItem(ask)
-
+        })
         let commands = ConfigStore.shared.config.commands
-        if hasText && !commands.isEmpty {
+        if !context.isEmpty && !commands.isEmpty {
             menu.addItem(.separator())
             for cmd in commands {
-                let item = ClosureMenuItem(title: cmd.label) { [weak self] in
+                menu.addItem(ClosureMenuItem(title: cmd.label, symbol: nil) { [weak self] in
                     self?.onAsk?(context, cmd.id)
-                }
-                menu.addItem(item)
+                })
             }
         }
-
         menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem(title: "截图提问") { [weak self] in
+        menu.addItem(ClosureMenuItem(title: "截图提问", symbol: "camera.viewfinder") { [weak self] in
             self?.onScreenshot?()
         })
-
         menu.popUp(positioning: nil, at: point, in: nil)
     }
 }
 
 /// 不需要 target/selector 样板的 NSMenuItem
-private final class ClosureMenuItem: NSMenuItem {
+@MainActor
+final class ClosureMenuItem: NSMenuItem {
     private let handler: () -> Void
 
-    init(title: String, handler: @escaping () -> Void) {
+    init(title: String, symbol: String? = nil, key: String = "", handler: @escaping () -> Void) {
         self.handler = handler
-        super.init(title: title, action: #selector(fire), keyEquivalent: "")
-        self.target = self
+        super.init(title: title, action: #selector(fire), keyEquivalent: key)
+        target = self
+        if let symbol { image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
     }
 
-    required init(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    @objc private func fire() {
-        handler()
-    }
+    @objc private func fire() { handler() }
 }
