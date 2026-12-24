@@ -243,7 +243,14 @@ final class ChatSession {
             copy.messages[i].text = live.fullText
             copy.messages[i].status = .stopped
         }
-        store.save(copy)
+        saveUnlessDeleted(copy)
+    }
+
+    /// 生成途中对话可能在别处被删了。这时不能写回去，否则删掉的对话会自己冒出来；
+    /// 用户在这段对话里继续提问时才重新存。
+    private func saveUnlessDeleted(_ conversation: Conversation) {
+        guard store.summaries.contains(where: { $0.id == conversation.id }) else { return }
+        store.save(conversation)
     }
 
     private func complete(_ id: String, status: MessageStatus) {
@@ -256,7 +263,7 @@ final class ChatSession {
         task = nil
         isBusy = false
         conversation.updatedAt = Date()
-        store.save(conversation)
+        saveUnlessDeleted(conversation)
         // 存储层会补标题，拿回来保持一致
         if conversation.title.isEmpty, let title = store.summaries.first(where: { $0.id == conversation.id })?.title {
             conversation.title = title
@@ -290,7 +297,7 @@ final class ChatSession {
             live.reset()
             task = nil
             isBusy = false
-            if conversation.messages.isEmpty { store.delete(id: conversation.id) } else { store.save(conversation) }
+            if conversation.messages.isEmpty { store.delete(id: conversation.id) } else { saveUnlessDeleted(conversation) }
         } else {
             complete(id, status: .stopped)
         }

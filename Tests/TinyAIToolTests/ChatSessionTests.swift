@@ -65,6 +65,23 @@ private final class ScriptedEngine: ChatStreaming, @unchecked Sendable {
         #expect(store.load(id: session.conversation.id)?.messages.last?.text == "你好呀")
     }
 
+    /// 生成途中在别处删掉这段对话：写完也不能自己冒出来；接着提问才重新存
+    @Test func deletedWhileAnsweringStaysDeleted() async {
+        session.setDraft("问题")
+        session.send()
+        let id = session.conversation.id
+        engine.continuation?.yield(.delta("一半"))
+        await eventually { session.live.fullText == "一半" }
+        store.delete(id: id)
+        engine.continuation?.yield(.delta("另一半"))
+        engine.continuation?.finish()
+        await eventually { !session.isBusy }
+        #expect(store.summaries.isEmpty)
+        #expect(session.messages.last?.text == "一半另一半")
+        await ask("再问", answer: "好")
+        #expect(store.summaries.map(\.id) == [id])
+    }
+
     /// 停止时一个字都没有：提问还给输入框，不留空回答
     @Test func stopBeforeFirstTokenReturnsQuestion() {
         session.addImages([image()])
