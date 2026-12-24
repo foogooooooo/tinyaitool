@@ -19,6 +19,7 @@ final class StreamWatchdog: Sendable {
         var lastActivity = SuspendingClock.now
         var hasText = false
         var finished = false
+        var hangsUpSoon = false
     }
 
     private let limits: Limits
@@ -37,15 +38,20 @@ final class StreamWatchdog: Sendable {
         state.withLock { $0.hasText = true }
     }
 
-    func noteFinished() {
-        state.withLock { $0.finished = true }
+    /// 服务端说写完了。`hangsUpSoon`：后面不会再有内容，等一小会儿就可以收尾；
+    /// 否则按平常的时间等，等到了也算正常结束，不算超时。
+    func noteFinished(hangsUpSoon: Bool) {
+        state.withLock {
+            $0.finished = true
+            $0.hangsUpSoon = hangsUpSoon
+        }
     }
 
     /// 一直等到超时。正常返回 = 回答其实已经写完；抛 `AIError` = 真的超时；抛取消 = 不用再盯了。
     func run() async throws {
         while true {
             let snapshot = state.withLock(\.self)
-            let limit = snapshot.finished ? limits.afterFinish : snapshot.hasText ? limits.idle : limits.firstByte
+            let limit = snapshot.hangsUpSoon ? limits.afterFinish : snapshot.hasText ? limits.idle : limits.firstByte
             let deadline = snapshot.lastActivity.advanced(by: limit)
             let now = SuspendingClock.now
             if now >= deadline {

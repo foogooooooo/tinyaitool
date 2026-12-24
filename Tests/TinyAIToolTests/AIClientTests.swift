@@ -253,6 +253,14 @@ import Testing
         await server.waitForAbort()
     }
 
+    @Test func finishedGeminiAnswerIsNotReportedAsStuck() async {
+        let server = StubServer { _, _ in [.send(Sample.gemini("一", finish: "STOP")), .send(Sample.gemini("二", finish: "STOP")), .hang] }
+        let limits = StreamWatchdog.Limits(firstByte: .seconds(60), idle: .milliseconds(40), afterFinish: .seconds(60))
+        let out = await server.client(limits: limits).collect(Sample.request(Sample.profile(.gemini)))
+        #expect(out.text == "一二" && out.failure == nil)
+        await server.waitForAbort()
+    }
+
     @Test func defaultLimitsMatchTheSpec() {
         let limits = StreamWatchdog.Limits()
         #expect(limits.firstByte == .seconds(45) && limits.idle == .seconds(30))

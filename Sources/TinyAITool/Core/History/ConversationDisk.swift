@@ -182,7 +182,7 @@ final class ConversationDisk: @unchecked Sendable {
         }
     }
 
-    /// 只要文字，搜索用
+    /// 只要文字，搜索用。读不出来就当没有这段：搜索期间文件可能正好被删，坏文件由 `load` 处理
     func loadTextOnly(id: String) -> StoredConversation? {
         try? decode(file(id))
     }
@@ -193,7 +193,12 @@ final class ConversationDisk: @unchecked Sendable {
 
     /// 启动时读出所有对话的摘要。索引和文件对得上的直接用，对不上的重新读那个文件。
     func loadEntries() -> [IndexEntry] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: conversations.path)) ?? []
+        var names: [String] = []
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: conversations.path)
+        } catch {
+            NSLog("TinyAITool: 读不了历史目录：\(error)")
+        }
         let files = names.filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }
         if files.isEmpty { return [] }
 

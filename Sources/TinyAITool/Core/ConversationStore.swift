@@ -115,6 +115,7 @@ final class ConversationStore {
 
     /// 内存立即更新，写盘合并到后台。可以在流式期间频繁调用。
     /// 保存一段刚删掉的对话 = 撤销删除，内容、图片、标题、钉住状态都会回来。
+    /// 列表顺序看 `updatedAt`，由调用方更新。
     func save(_ conversation: Conversation) {
         let id = conversation.id
         let known = entries[id].map { ($0.summary.title, $0.hasCustomTitle, $0.summary.isPinned) } ?? deleted.removeValue(forKey: id)

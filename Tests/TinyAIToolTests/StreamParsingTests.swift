@@ -177,6 +177,12 @@ import Testing
         #expect(run("").error?.kind == .emptyAnswer)
     }
 
+    @Test func textBeforeATrailingErrorIsKept() {
+        let r = run("data: {\"choices\":[{\"delta\":{\"content\":\"半截\"}}]}\ndata: {\"error\":{\"code\":500,\"message\":\"x\"}}")
+        #expect(r.text == "半截")
+        #expect(r.error?.kind == .serverError)
+    }
+
     @Test func cutOffMidEvent() {
         let half = String(Sample.openAI("第二段").dropLast(12))
         let r = run(Sample.openAI("第一段") + half)

@@ -100,6 +100,8 @@ struct AnswerAssembler {
     private var sawReasoning = false
     /// 看不懂的数据，留一段用来说明问题
     private var unreadable: String?
+    /// 收尾时才发现的错误。先把前面的文字交出去，再由 `checkComplete()` 抛出
+    private var lateError: Error?
 
     /// 已经给出过看得见的文字
     private(set) var hasText = false
@@ -145,7 +147,11 @@ struct AnswerAssembler {
         case .undetermined:
             break
         case .sse:
-            for event in parser.finish() where !isDone { events += try handle(event) }
+            do {
+                for event in parser.finish() where !isDone { events += try handle(event) }
+            } catch {
+                lateError = error
+            }
         case .html:
             throw AIError(.badAddress, detail: ErrorClassifier.plainText(raw))
         case .json:
@@ -160,6 +166,7 @@ struct AnswerAssembler {
 
     /// 回答是不是完整地收到了；不完整就抛出原因
     func checkComplete() throws {
+        if let lateError { throw lateError }
         switch finish {
         case .questionBlocked(let reason): throw AIError(.questionBlocked, detail: reason)
         case .answerBlocked(let reason): throw AIError(.answerBlocked, detail: reason)

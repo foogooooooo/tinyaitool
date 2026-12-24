@@ -52,8 +52,9 @@ final class AIClient: ChatStreaming {
                 } catch let error as AIError {
                     continuation.finish(throwing: error.failure)
                 } catch {
-                    // 只剩取消会走到这里；消费方已经不在了
-                    continuation.finish(throwing: CancellationError())
+                    // 正常只有取消会走到这里；万一是别的错误，也要让用户看到
+                    continuation.finish(throwing: Task.isCancelled || error is CancellationError
+                        ? CancellationError() : AIError(.networkOther, detail: String(describing: type(of: error))).failure)
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
@@ -151,8 +152,8 @@ final class AIClient: ChatStreaming {
         func deliver(_ events: [StreamEvent]) {
             for event in events { emit(event) }
             if assembler.hasText { watchdog.noteText() }
-            // Gemini 的老模型每一段都带「结束」标记，不能当真
-            if assembler.finish != nil, endpoint.format == .openAI { watchdog.noteFinished() }
+            // Gemini 有的模型每一段都带「结束」标记，后面可能还有字
+            if assembler.finish != nil { watchdog.noteFinished(hangsUpSoon: endpoint.format == .openAI) }
         }
 
         do {
@@ -310,7 +311,7 @@ final class AIClient: ChatStreaming {
 
     /// 设置页只有一行地方。能说清楚的只给人话；说不清的把服务端原文带上。
     private static func shortText(_ error: Error) -> String {
-        guard let error = error as? AIError else { return "已取消" }
+        guard let error = error as? AIError else { return error is CancellationError ? "已取消" : AIError(.networkOther).message }
         switch error.kind {
         case .rejected, .networkOther, .noPermission, .serviceDisabled:
             return error.message + (error.detail.map { "（\($0.prefix(200))）" } ?? "")
