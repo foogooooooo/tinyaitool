@@ -35,14 +35,23 @@ final class UnitReveal {
 
     var finish: Double { spans.reduce(0) { max($0, $1.t0 + Double($1.count - 1) * $1.step + Self.fade) } }
 
-    /// 已经开始淡入的部分留下，没开始的收回来重新排
-    fileprivate func trim(_ now: Double) {
-        for k in spans.indices.reversed() {
-            let s = spans[k]
-            if s.t0 > now { spans.remove(at: k); continue }
-            guard s.step > 0 else { continue }
-            let started = Int((now - s.t0) / s.step) + 1
-            if started < s.count { spans[k].count = started }
+    /// 已经开始淡入的部分留下；没开始的收回来重新排，返回收回的 [a, b)
+    fileprivate func trim(_ now: Double) -> Range<Int>? {
+        guard let end = spans.last?.end else { return nil }
+        for (k, s) in spans.enumerated() {
+            let started = s.t0 > now ? 0 : s.step > 0 ? min(s.count, Int((now - s.t0) / s.step) + 1) : s.count
+            guard started < s.count else { continue }
+            spans.removeSubrange((k + 1)...)
+            if started == 0 { spans.remove(at: k) } else { spans[k].count = started }
+            return s.start + started..<end
+        }
+        return nil
+    }
+
+    /// 文字变短了（重新解析后），多出来的不要
+    fileprivate func clip(_ length: Int) {
+        while let s = spans.last, s.end > length {
+            if s.start >= length { spans.removeLast() } else { spans[spans.count - 1].count = length - s.start }
         }
     }
 
@@ -56,10 +65,11 @@ final class UnitReveal {
 /// 每次来新字，把「还没开始淡入的字」和新字一起，均匀铺在下一批到来之前的这段时间里。
 /// 所以到字再快、再一阵一阵，看起来都是匀速流出，并且最多落后 `maxSpread` 秒，不会越积越慢。
 struct RevealTimeline {
-    struct Key: Hashable {
+    struct Key: Hashable, Comparable {
         var block: Int
         /// -1 = 块本身的装饰（底色、标记、分隔线）
         var unit: Int
+        static func < (a: Key, b: Key) -> Bool { (a.block, a.unit) < (b.block, b.unit) }
     }
 
     struct Pending {
@@ -80,22 +90,29 @@ struct RevealTimeline {
     var isEmpty: Bool { units.isEmpty }
     var finish: Double { units.values.reduce(0) { max($0, $1.finish) } }
 
-    /// tail = 最后一段文字结尾的半个单词有几个字
-    mutating func schedule(_ list: [Pending], tail: Int, now: Double) {
+    /// list = 第 from 块起的每段文字；tail = 最后一段文字结尾的半个单词有几个字
+    mutating func schedule(_ list: [Pending], from: Int, tail: Int, now: Double) {
         if lastArrival >= 0 { interval += (min(max(now - lastArrival, 0.008), 0.3) - interval) * 0.3 }
         lastArrival = now
         prune(now)
-        for (_, u) in units { u.trim(now) }
-        units = units.filter { !$0.value.spans.isEmpty }
+        var loose: [Key: Range<Int>] = [:]
+        for (k, u) in units { loose[k] = u.trim(now) }
 
         var todo: [(Key, Int, Int)] = []
         var total = 0
-        for p in list {
-            let from = units[p.key]?.spans.last?.end ?? min(p.known, p.length)
-            guard from < p.length else { continue }
-            todo.append((p.key, from, p.length))
-            total += p.length - from
+        // 前面没变的块里，还没轮到的字接着排
+        for (k, r) in loose.sorted(by: { $0.key < $1.key }) where k.block < from {
+            todo.append((k, r.lowerBound, r.upperBound))
+            total += r.count
         }
+        for p in list {
+            units[p.key]?.clip(p.length)
+            let first = loose[p.key]?.lowerBound ?? units[p.key]?.spans.last?.end ?? p.known
+            guard first < p.length else { continue }
+            todo.append((p.key, first, p.length))
+            total += p.length - first
+        }
+        units = units.filter { !$0.value.spans.isEmpty }
         guard total > 0 else { return }
         let spread = min(max(interval * 1.15, 0.03), Self.maxSpread)
         let step = min(spread / Double(total), 0.03)

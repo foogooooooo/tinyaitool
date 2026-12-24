@@ -86,12 +86,40 @@ final class RenderContext {
     /// 当前这一帧的时间。同一帧里所有图层看到的是同一个时刻。
     var now: Double = 0
     var selectionIsActive = true
+    /// 流式时表格列变宽，已显示的字平滑让开，不跳
+    var glidesColumns = false
     var style = MDStyle.of(13.5)
 }
 
 /// 自己加的图层不要系统的隐式动画
 class QuietLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { nil }
+
+    /// 从旧位置滑到新位置。用叠加动画：连着变几次时各段自然相加，不会停顿或倒退。
+    func glide(from a: CGRect, to b: CGRect) {
+        glide("position.x", a.minX - b.minX)
+        glide("position.y", a.minY - b.minY)
+    }
+
+    /// 左端不动，宽度长过去
+    func glideWidth(from a: CGFloat, to b: CGFloat) {
+        glide("bounds.size.width", a - b)
+        glide("position.x", (a - b) / 2)
+    }
+
+    nonisolated(unsafe) private static var glides = 0
+
+    private func glide(_ key: String, _ delta: CGFloat) {
+        guard abs(delta) > 0.3 else { return }
+        let m = CABasicAnimation(keyPath: key)
+        m.fromValue = delta
+        m.toValue = 0
+        m.isAdditive = true
+        m.duration = 0.22
+        m.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.7, 0.3, 1)
+        Self.glides &+= 1
+        add(m, forKey: "glide\(Self.glides)") // 每段一个名字才会叠加，同名会互相顶掉
+    }
 }
 
 final class QuietShapeLayer: CAShapeLayer {

@@ -108,7 +108,6 @@ final class MarkdownDocumentView: NSView {
     private func changed(from: Int, old: [[Int]], fresh: Bool, continued: Bool) {
         let now = advance()
         if !continued, !fresh { timeline.removeAll() }
-        // 内容变少（重新生成）时，多出来的时间线作废
         if isStreaming, !reducesMotion() {
             // 视图是中途才出现的（重新打开面板）：已有的字直接显示，只让后来的淡入
             let takeover = fresh && document.text.utf16.count > 160
@@ -120,7 +119,9 @@ final class MarkdownDocumentView: NSView {
             schedule(from: from, old: old, now: now)
         }
         clampSelection()
+        context.glidesColumns = isStreaming && continued && !fresh && !reducesMotion()
         syncVisible(rebind: max(0, from - 1))
+        context.glidesColumns = false
         if isStreaming { Self.lastStream = LastStream(text: document.text, timeline: timeline, lengths: document.blocks.map { $0.units.map(\.length) }) }
         startLink()
         accessibilityCache = nil
@@ -136,7 +137,7 @@ final class MarkdownDocumentView: NSView {
                 list.append(.init(key: .init(block: k, unit: u), length: unit.length, known: known))
             }
         }
-        timeline.schedule(list, tail: trailingWord(), now: now)
+        timeline.schedule(list, from: from, tail: trailingWord(), now: now)
     }
 
     /// 结尾半个英文单词有几个字；太长的不等

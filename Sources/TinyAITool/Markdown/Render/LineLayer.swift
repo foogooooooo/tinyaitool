@@ -15,9 +15,8 @@ final class LineLayer: QuietLayer {
     /// 行首的小数位置（居中、右对齐的单元格才有）
     private var fraction: CGFloat = 0
     private var context: RenderContext?
-    var reveal: UnitReveal? {
-        didSet { if (reveal == nil) != (oldValue == nil) { setNeedsDisplay() } }
-    }
+    /// 整段共用一份。换了一份时，只有这一行里真有字在淡入才重画
+    private var reveal: UnitReveal?
     var hoveredLink = -1 {
         didSet { if hoveredLink != oldValue { setNeedsDisplay() } }
     }
@@ -25,7 +24,7 @@ final class LineLayer: QuietLayer {
     static func tiles(for line: TextLine) -> Int { max(1, Int((line.width / tile).rounded(.up))) }
 
     @MainActor
-    func show(_ line: TextLine, tile k: Int, origin: CGPoint, context: RenderContext) {
+    func show(_ line: TextLine, tile k: Int, origin: CGPoint, reveal: UnitReveal?, context: RenderContext) {
         let x = CGFloat(k) * Self.tile
         let w = min(Self.tile, max(line.width, 1) - x)
         // 图层落在整数点上，字才不会发虚；剩下的小数在里面补
@@ -35,9 +34,13 @@ final class LineLayer: QuietLayer {
         let part = origin.x + line.frame.minX + x - left
         let changed = line !== self.line || tileX != x || abs(part - fraction) > 0.01 || contentsScale != context.scale || bounds.size != f.size
         self.context = context
-        if frame != f { frame = f }
-        guard changed else { return }
+        if frame != f {
+            if context.glidesColumns, self.line != nil { glide(from: frame, to: f) }
+            frame = f
+        }
         self.line = line
+        self.reveal = reveal
+        guard changed || isUnfinished || isRevealing else { return }
         tileX = x
         fraction = part
         contentsScale = context.scale

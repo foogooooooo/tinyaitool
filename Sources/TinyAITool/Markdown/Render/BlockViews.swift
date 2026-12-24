@@ -74,8 +74,7 @@ final class TextCanvas: NSView {
                         layers[key] = l
                         return l
                     }()
-                    l.reveal = shared
-                    l.show(line, tile: t, origin: unit.origin, context: context)
+                    l.show(line, tile: t, origin: unit.origin, reveal: shared, context: context)
                     l.hoveredLink = hover?.unit == u ? hover!.link : -1
                 }
             }
@@ -106,7 +105,11 @@ final class TextCanvas: NSView {
         let columns = max(1, units.count / max(1, rowCount))
         for (k, y) in ruleRows.enumerated() {
             let l = rules[k]
-            l.frame = CGRect(x: 0, y: y - (k == 0 ? 1 : 0.5), width: bounds.width, height: k == 0 ? 1 : 0.5)
+            let f = CGRect(x: 0, y: y - (k == 0 ? 1 : 0.5), width: bounds.width, height: k == 0 ? 1 : 0.5)
+            if l.frame != f {
+                if context.glidesColumns, l.frame.width > 0 { l.glideWidth(from: l.frame.width, to: f.width) }
+                l.frame = f
+            }
             l.backgroundColor = k == 0 ? context.palette.lineStrong : context.palette.line
             // 横线跟着它下面那一行一起出现；表头线跟着表头
             let row = k == 0 ? 0 : k + 1
@@ -268,7 +271,7 @@ final class BlockView: NSView {
         s.wantsLayer = true
         addSubview(s)
         scroll = s
-        observer = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: s.contentView, queue: .main) { [weak self] _ in
+        observer = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: s.contentView, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.scrolled() }
         }
     }
@@ -436,7 +439,7 @@ final class BlockView: NSView {
             let w = CGFloat(CTLineGetTypographicBounds(ct, nil, nil, nil))
             titleLine = TextLine(ct: ct, base: 0, start: 0, end: code.title.utf16.count, frame: CGRect(x: 0, y: 0, width: w, height: 18), baseline: 13, width: w)
         }
-        t.show(titleLine!, tile: 0, origin: CGPoint(x: layout.indent + CodeLayout.padX, y: 7), context: context)
+        t.show(titleLine!, tile: 0, origin: CGPoint(x: layout.indent + CodeLayout.padX, y: 7), reveal: nil, context: context)
         t.opacity = Float(p)
 
         let size: CGFloat = 24
