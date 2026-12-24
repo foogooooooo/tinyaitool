@@ -210,10 +210,15 @@ private struct HistoryPopover: View {
     @Environment(PanelContext.self) private var panel
     @Namespace private var space
     @FocusState private var focused: Bool
+    /// 列表滚到哪了
+    @State private var offset: CGFloat = 0
+    /// 一行 48，间隔 1
+    private static let rowStep: CGFloat = 49
 
     var body: some View {
         @Bindable var ui = panel.ui
         let rows = panel.historyRows
+        let listHeight = min(CGFloat(rows.count) * Self.rowStep, 6 * Self.rowStep)
         PopoverBox {
             VStack(spacing: 5) {
                 HStack(spacing: 7) {
@@ -255,9 +260,17 @@ private struct HistoryPopover: View {
                         }
                         .scrollIndicators(.automatic)
                         .scrollEdgeEffectStyle(.soft, for: .vertical)
-                        .frame(height: min(CGFloat(rows.count) * 49, 294))
+                        .frame(height: listHeight)
+                        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { offset = $1 }
                         .onChange(of: ui.selection) { _, i in
-                            if rows.indices.contains(i) { proxy.scrollTo(rows[i].id) }
+                            guard rows.indices.contains(i) else { return }
+                            // 看得见就不滚：交给系统判断时，按需加载的列表会多滚一行
+                            let top = CGFloat(i) * Self.rowStep
+                            if top < offset - 1 {
+                                proxy.scrollTo(rows[i].id, anchor: .top)
+                            } else if top + Self.rowStep > offset + listHeight + 2 {
+                                proxy.scrollTo(rows[i].id, anchor: .bottom)
+                            }
                         }
                     }
                 }

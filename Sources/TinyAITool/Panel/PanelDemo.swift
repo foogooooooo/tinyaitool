@@ -66,6 +66,16 @@ func registerPanelScenes() {
         d.after(3.6) { $0.ui.selection = 0 }
         d.after(4.2) { _ = $0.panel.context.moveSelection(-1) }
     }
+    // 历史列表用键盘走到底再绕回开头
+    DemoHarness.scenes["panel-history-keys"] = { _ in
+        let d = PanelDemo()
+        d.seedHistory()
+        d.after(0.2) { $0.panel.toggle(.icon) }
+        d.after(1.0) { $0.ui.toggle(.history) }
+        for i in 1...3 { d.after(1.6 + Double(i) * 0.12) { _ = $0.panel.context.moveSelection(1) } }
+        for i in 1...3 { d.after(3.0 + Double(i) * 0.12) { _ = $0.panel.context.moveSelection(1) } }
+        d.after(4.6) { _ = $0.panel.context.moveSelection(1) }
+    }
     DemoHarness.scenes["panel-shot"] = { _ in
         let d = PanelDemo()
         d.after(0.5) { $0.receiveShot(CGRect(x: 90, y: 420, width: 330, height: 200)) }
