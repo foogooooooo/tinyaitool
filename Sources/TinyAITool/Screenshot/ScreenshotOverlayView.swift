@@ -84,6 +84,8 @@ final class ScreenshotOverlayView: NSView {
     private func buildLayers(_ frozen: FrozenFrame) {
         let root = canvas.layer!
         root.frame = bounds
+        // 增删子图层默认会让整个画面交叉淡化一次
+        root.actions = ["sublayers": NSNull()]
         for l in [base, highlight, selection] {
             l.contents = frozen.layerContents
             l.contentsGravity = .resize
@@ -248,11 +250,19 @@ final class ScreenshotOverlayView: NSView {
         let snaps = reducesMotion || fresh || !isHighlighted
         if snaps {
             // 减弱动态效果：换窗口时不滑动，旧的原地淡出、新的原地淡入
+            var start: Float?
             if isHighlighted, edges[0].target != targets[0] || edges[1].target != targets[1]
-                || edges[2].target != targets[2] || edges[3].target != targets[3] { leaveGhost() }
+                || edges[2].target != targets[2] || edges[3].target != targets[3] {
+                leaveGhost()
+                start = 0
+            }
             for i in 0..<4 { edges[i].snap(to: targets[i]) }
             radius.snap(to: r)
             CALayer.still { layoutHighlight() }
+            if let start {
+                highlight.fade(to: 1, ScreenshotStyle.fadeOut, from: start)
+                highlightStroke.fade(to: 1, ScreenshotStyle.fadeOut, from: start)
+            }
         } else {
             for i in 0..<4 { edges[i].target = targets[i] }
             radius.target = r
@@ -275,12 +285,10 @@ final class ScreenshotOverlayView: NSView {
             g.borderColor = l.borderColor
             g.borderWidth = l.borderWidth
             CATransaction.begin()
-            CATransaction.setCompletionBlock { g.removeFromSuperlayer() }
+            CATransaction.setCompletionBlock { CALayer.still { g.removeFromSuperlayer() } }
             CALayer.still { canvas.layer?.insertSublayer(g, below: highlight) }
             g.fade(to: 0, ScreenshotStyle.fadeOut)
             CATransaction.commit()
-            l.removeAnimation(forKey: "fade")
-            CALayer.still { l.opacity = 0 }
         }
     }
 
@@ -345,6 +353,7 @@ final class ScreenshotOverlayView: NSView {
             return
         }
         let first = pointer == nil
+        var fadeStart: Float?
         pointer = p
         let block = ScreenshotStyle.loupeBlock, gap = ScreenshotStyle.loupeGap
         let next = LoupeMath.side(pointer: space.localPoint(centerOf: p), bounds: bounds.size, block: block, gap: gap,
@@ -353,11 +362,8 @@ final class ScreenshotOverlayView: NSView {
         if first || reducesMotion {
             loupeOffset[0].snap(to: o.x)
             loupeOffset[1].snap(to: o.y)
-            if !first, next != side {
-                // 减弱动态效果：换边不滑，原地淡入
-                CALayer.still { loupe.root.opacity = 0 }
-                loupe.root.removeAnimation(forKey: "fade")
-            }
+            // 减弱动态效果：换边不滑，在新位置淡入
+            if !first, next != side { fadeStart = 0 }
         } else if next != side {
             loupeOffset[0].target = o.x
             loupeOffset[1].target = o.y
@@ -372,7 +378,7 @@ final class ScreenshotOverlayView: NSView {
                 softwareCursor.position = space.localPoint(centerOf: p)
             }
         }
-        loupe.root.fade(to: 1, ScreenshotStyle.loupeIn)
+        loupe.root.fade(to: 1, ScreenshotStyle.loupeIn, from: fadeStart)
     }
 
     var currentLoupeSide: LoupeSide { side ?? .init() }

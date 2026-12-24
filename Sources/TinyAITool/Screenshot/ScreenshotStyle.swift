@@ -41,10 +41,10 @@ extension CALayer {
         CATransaction.commit()
     }
 
-    /// 从眼下看到的透明度淡到目标值，随时可以打断反向
-    func fade(to value: Float, _ duration: Double, _ timing: CAMediaTimingFunctionName = .easeOut) {
-        guard opacity != value else { return }
-        let from = presentation()?.opacity ?? opacity
+    /// 从眼下看到的透明度淡到目标值，随时可以打断反向。`start` 指定起点时不看当前值
+    func fade(to value: Float, _ duration: Double, _ timing: CAMediaTimingFunctionName = .easeOut, from start: Float? = nil) {
+        guard opacity != value || start != nil else { return }
+        let from = start ?? presentation()?.opacity ?? opacity
         CALayer.still { opacity = value }
         let a = CABasicAnimation(keyPath: "opacity")
         a.fromValue = from
