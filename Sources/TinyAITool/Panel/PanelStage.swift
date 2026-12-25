@@ -65,16 +65,45 @@ private struct ShellGlass: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .opacity(s.alpha)
-            // 水滴时全透，透着身后的颜色，液桥的弧线里也不会露出一块灰；撑开的过程中灰才浮出来。往里收一点，留出玻璃自己的亮边
-            RoundedRectangle(cornerRadius: max(0, s.radius - 1), style: .continuous)
-                .fill(Theme.shellVeil)
-                .placed(s.rect.insetBy(dx: 1, dy: 1))
-                .opacity(s.alpha * s.spread)
+            // 水滴时全透，透着身后的颜色，液桥的弧线里也不会露出一块灰；撑开的过程中灰才浮出来。铺满到边，压住系统玻璃自带的一圈亮边
             RoundedRectangle(cornerRadius: s.radius, style: .continuous)
-                .strokeBorder(Theme.shellRim, lineWidth: 1)
+                .fill(Theme.shellVeil)
+                .placed(s.rect)
+                .opacity(s.alpha * s.spread)
+            ShellRim(radius: s.radius)
                 .placed(s.rect)
                 .opacity(s.alpha * s.spread)
         }
+    }
+}
+
+/// 边缘的光：上沿往右绕过右上角，下沿往左绕过左下角；左右两侧和另外两个角不亮
+private struct ShellRim: View {
+    let radius: CGFloat
+
+    var body: some View {
+        GeometryReader { g in
+            let band = min(radius, g.size.height / 2)
+            // 光从暗的那个角之后开始，慢慢亮起来
+            let dark = min(0.4, radius * 0.7 / max(1, g.size.width))
+            let lit = min(0.8, dark + 70 / max(1, g.size.width))
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Theme.shellRim, lineWidth: 1.5)
+                .mask {
+                    VStack(spacing: 0) {
+                        edge(dark, lit).frame(height: band)
+                        Spacer(minLength: 0)
+                        edge(dark, lit).frame(height: band).rotationEffect(.degrees(180))
+                    }
+                }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// 上沿那一条的蒙版；下沿转半圈就是
+    private func edge(_ dark: CGFloat, _ lit: CGFloat) -> some View {
+        LinearGradient(stops: [.init(color: .clear, location: dark), .init(color: .black, location: lit)], startPoint: .leading, endPoint: .trailing)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0.35), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
     }
 }
 

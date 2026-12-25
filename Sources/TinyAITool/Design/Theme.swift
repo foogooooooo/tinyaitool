@@ -39,12 +39,8 @@ enum Theme {
     // MARK: 浮窗（控制中心那种灰玻璃）
     /// 压在全透玻璃上的中性灰。白桌面上要压得住白字，黑桌面上又要亮起来，所以用灰而不是黑
     static let shellVeil = Color(nsColor: NSColor(hex: 0x606062, alpha: 0.54))
-    /// 玻璃边缘那一圈光：上下亮，两侧暗
-    static let shellRim = LinearGradient(
-        stops: [.init(color: .white.opacity(0.62), location: 0), .init(color: .white.opacity(0.16), location: 0.3),
-                .init(color: .white.opacity(0.12), location: 0.7), .init(color: .white.opacity(0.46), location: 1)],
-        startPoint: .init(x: 0.42, y: 0), endPoint: .init(x: 0.58, y: 1)
-    )
+    /// 玻璃边缘的光。只打在上沿、下沿、右上角和左下角，见 `ShellRim`
+    static let shellRim = Color.white.opacity(0.92)
     /// 开着的开关：浮窗里是白底蓝图标，其他地方是薄玻璃加强调色
     static let onFill = dynamic(light: 0xFFFFFF, lightAlpha: 0.72, dark: 0xFFFFFF, darkAlpha: 0.13, glass: 0xFFFFFF, glassAlpha: 0.96)
     static let onText = dynamic(light: 0x2F6FED, dark: 0x73ADFF, glass: 0x1F66E5)
