@@ -193,14 +193,14 @@ struct CapsuleButtonStyle: ButtonStyle {
                 ZStack {
                     Capsule().fill(Theme.slot)
                     Capsule().fill(Theme.thinGlass)
-                        .overlay(Capsule().strokeBorder(Theme.highlight, lineWidth: 0.5))
+                        .overlay(RimLight(shape: Capsule()))
                         .shadow(color: Theme.shadow.opacity(0.35), radius: 3, x: 0.5, y: 1.5)
                         .opacity(lit ? 1 : 0)
                     Capsule().strokeBorder(Theme.line, lineWidth: 0.5)
                 }
             case .prominent, .destructive:
                 Capsule().fill(kind == .prominent ? Theme.accentFill : Theme.dangerFill)
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+                    .overlay(RimLight(shape: Capsule(), color: .white.opacity(0.5)))
                     .brightness(lit ? 0.05 : 0)
             }
         }

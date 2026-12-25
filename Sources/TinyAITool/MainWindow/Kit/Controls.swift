@@ -25,7 +25,7 @@ struct GlassToggleStyle: ToggleStyle {
                 .overlay(alignment: isOn ? .trailing : .leading) {
                     Capsule().fill(Theme.knob)
                         .overlay(alignment: .top) {
-                            Capsule().strokeBorder(LinearGradient(colors: [Theme.highlight, .clear], startPoint: .top, endPoint: .center), lineWidth: 1)
+                            RimLight(shape: Capsule())
                         }
                         .shadow(color: Theme.shadow.opacity(0.7), radius: 2, x: 0.5, y: 1)
                         .frame(width: knob, height: 20)
@@ -215,7 +215,7 @@ struct BigKeyCap: View {
                 shape.fill(Theme.knobCap)
                     .overlay(shape.strokeBorder(Theme.line, lineWidth: 0.5))
                     .overlay(alignment: .top) {
-                        shape.strokeBorder(LinearGradient(colors: [Theme.highlight, .clear], startPoint: .top, endPoint: .center), lineWidth: 1)
+                        RimLight(shape: shape, radius: 6.5)
                     }
                     .shadow(color: Theme.shadow.opacity(0.6), radius: 1, x: 0.5, y: 1.5)
             }

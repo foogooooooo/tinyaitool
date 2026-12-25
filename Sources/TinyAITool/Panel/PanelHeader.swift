@@ -132,7 +132,7 @@ private struct CommandChip: View {
                     .foregroundStyle(.white)
                     .frame(width: 17, height: 17)
                     .background(Theme.accentFill, in: .circle)
-                    .overlay(Circle().strokeBorder(.white.opacity(0.3), lineWidth: 0.5))
+                    .overlay(RimLight(shape: Circle(), color: .white.opacity(0.5)))
                     .offset(x: 4, y: -6)
                     .transition(Motion.isReduced ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
                     .accessibilityHidden(true)

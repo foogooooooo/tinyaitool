@@ -32,6 +32,39 @@ func registerPanelScenes() {
         d.after(2.0) { $0.panel.toggle(.icon) }
         d.after(3.2) { _ in probe("closed:") }
     }
+    // 自检：可点区域跟不跟得上面板。每个时刻把面板（或弹出层）范围扫一遍，要带 TINYAI_DEMO_CLICKS=1 跑。
+    // 漏得多于几格（圆角）就是坏了：看得见却会点穿
+    DemoHarness.scenes["panel-hitscan"] = { _ in
+        let d = PanelDemo()
+        d.seedHistory()
+        @MainActor func count(_ area: CGRect? = nil) -> String {
+            guard let stage = NSApp.windows.first(where: { $0.isVisible && $0 is NSPanel }) else { return "-" }
+            let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { $0[kCGWindowNumber as String] as? Int }
+            guard let i = list.firstIndex(of: stage.windowNumber) else { return "?" }
+            let above = i > 0 ? list[i - 1] : 0
+            let r = (area ?? d.panel.context.motion.shell.rect).insetBy(dx: 6, dy: 6)
+            var hit = 0, all = 0
+            for y in stride(from: r.minY, through: r.maxY, by: 12) {
+                for x in stride(from: r.minX, through: r.maxX, by: 12) {
+                    all += 1
+                    if NSWindow.windowNumber(at: CGPoint(x: stage.frame.minX + x, y: stage.frame.maxY - y), belowWindowWithWindowNumber: above) == stage.windowNumber { hit += 1 }
+                }
+            }
+            return "\(hit)/\(all)"
+        }
+        d.after(0.4) { $0.panel.toggle(.icon) }
+        for t in [0.6, 0.8, 1.0, 1.4, 2.0] { d.after(t) { _ in print("t\(t)", count(), terminator: "  ") } }
+        // 历史弹出层伸到面板下面的那一截
+        d.after(2.1) { $0.panel.context.ui.toggle(.history) }
+        d.after(2.9) { _ in
+            let shell = d.panel.context.motion.shell.rect
+            print("popover", count(CGRect(x: shell.midX, y: shell.maxY + 10, width: 150, height: 150)), terminator: "  ")
+        }
+        d.after(3.0) { $0.panel.context.ui.closePopover() }
+        d.after(3.1) { $0.ask("Liquid Glass 怎么用？") }
+        for t in [4.5, 7.0, 12.0, 14.0] { d.after(t) { _ in print("chat t\(t)", count(), terminator: "  ") } }
+        d.after(14.2) { _ in print("") }
+    }
     DemoHarness.scenes["panel-interrupt"] = { _ in
         let d = PanelDemo()
         d.after(0.5) { $0.panel.toggle(.icon) }

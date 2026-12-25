@@ -112,7 +112,7 @@ private struct SendButton: View {
                     ZStack {
                         Circle().fill(Theme.slotStrong)
                         Circle().fill(Theme.accentFill)
-                            .overlay(Circle().strokeBorder(.white.opacity(0.28), lineWidth: 0.5))
+                            .overlay(RimLight(shape: Circle(), color: .white.opacity(0.5)))
                             .opacity(enabled ? 1 : 0)
                             .scaleEffect(enabled || Motion.isReduced ? 1 : 0.6)
                     }
@@ -225,7 +225,7 @@ private struct AttachmentThumb: View {
                         .foregroundStyle(.white)
                         .frame(width: 17, height: 17)
                         .background(.black.opacity(0.62), in: .circle)
-                        .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.5))
+                        .overlay(RimLight(shape: Circle(), color: .white.opacity(0.5)))
                 }
                 .buttonStyle(PressScaleStyle())
                 .offset(x: 5, y: -5)

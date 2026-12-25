@@ -61,7 +61,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, 14)
             .frame(height: 28)
             .background(Theme.accentFill, in: .capsule)
-            .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+            .overlay(RimLight(shape: Capsule(), color: .white.opacity(0.5)))
             .brightness(configuration.isPressed ? -0.06 : 0)
             .scaleEffect(configuration.isPressed && !Motion.isReduced ? 0.96 : 1)
             .opacity(isEnabled ? 1 : 0.45)
@@ -97,6 +97,8 @@ struct ThinGlassButtonStyle: ButtonStyle {
             }
         }
 
+        private var radius: CGFloat? { if case .rounded(let r) = kind { r } else { nil } }
+
         private var lit: Bool { (hovering || configuration.isPressed || isOn) && isEnabled }
 
         var body: some View {
@@ -105,7 +107,7 @@ struct ThinGlassButtonStyle: ButtonStyle {
                     ZStack {
                         if restingFill { shape.fill(Theme.slot) }
                         shape.fill(isOn ? Theme.onFill : Theme.thinGlass)
-                            .overlay(shape.stroke(Theme.highlight, lineWidth: 0.5))
+                            .overlay(RimLight(shape: shape, radius: radius))
                             .shadow(color: Theme.shadow.opacity(0.35), radius: 3, x: 0.5, y: 1.5)
                             .opacity(lit ? 1 : 0)
                     }
@@ -120,6 +122,45 @@ struct ThinGlassButtonStyle: ButtonStyle {
     }
 }
 
+// MARK: - 光
+
+/// 全局唯一的边缘光：上沿往右绕过右上角，下沿往左绕过左下角；左右两侧和另外两个角不亮。
+/// 玻璃、内容块、按钮、选中块都用它，不要另写高光描边。
+struct RimLight<S: Shape>: View {
+    var shape: S
+    /// 圆角；nil = 胶囊或圆
+    var radius: CGFloat?
+    var color: Color = Theme.highlight
+    var lineWidth: CGFloat = 1
+
+    var body: some View {
+        GeometryReader { g in
+            let r = min(radius ?? .infinity, min(g.size.width, g.size.height) / 2)
+            // 光从暗的那个角之后开始，慢慢亮起来
+            let dark = min(0.4, r * 0.7 / max(1, g.size.width))
+            let lit = min(0.8, dark + 70 / max(1, g.size.width))
+            // 描两倍宽再裁掉外面一半，等于只往里描
+            shape.stroke(color, lineWidth: lineWidth * 2)
+                .clipShape(shape)
+                .mask {
+                    VStack(spacing: 0) {
+                        edge(dark, lit).frame(height: r)
+                        Spacer(minLength: 0)
+                        edge(dark, lit).frame(height: r).rotationEffect(.degrees(180))
+                    }
+                }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// 上沿那一条的蒙版；下沿转半圈就是
+    private func edge(_ dark: CGFloat, _ lit: CGFloat) -> some View {
+        LinearGradient(stops: [.init(color: .clear, location: dark), .init(color: .black, location: lit)], startPoint: .leading, endPoint: .trailing)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0.35), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+    }
+}
+
 // MARK: - 面
 
 extension View {
@@ -128,13 +169,8 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background {
             shape.fill(Theme.block)
-                .overlay(shape.strokeBorder(Theme.line, lineWidth: 0.5))
-                .overlay(alignment: .top) {
-                    shape.strokeBorder(
-                        LinearGradient(colors: [Theme.highlight, .clear], startPoint: .top, endPoint: .center),
-                        lineWidth: 0.75
-                    )
-                }
+                .overlay(shape.strokeBorder(Theme.edge, lineWidth: 0.5))
+                .overlay(RimLight(shape: shape, radius: radius))
         }
     }
 
@@ -146,8 +182,21 @@ extension View {
                 .overlay(shape.stroke(Theme.line, lineWidth: 0.5))
                 .shadow(color: Theme.shadow, radius: 14, y: 6)
         } else {
-            background(Theme.panelVeil, in: shape)
-                .glassEffect(interactive ? .regular.tint(Theme.panelTint).interactive() : .regular.tint(Theme.panelTint), in: shape)
+            // 玻璃垫在后面，不把内容包进去：系统会把玻璃里的内容标成 vibrantDark，
+            // 主窗口的深色就会错取浮窗那一档颜色（见 `Theme.glassAppearance`）。跟手的玻璃必须包住，只在浮窗里用
+            Group {
+                if interactive {
+                    background(Theme.panelVeil, in: shape).glassEffect(.regular.tint(Theme.panelTint).interactive(), in: shape)
+                } else {
+                    background {
+                        ZStack {
+                            Color.clear.glassEffect(.regular.tint(Theme.panelTint), in: shape)
+                            shape.fill(Theme.panelVeil)
+                        }
+                    }
+                }
+            }
+                .overlay(RimLight(shape: shape, radius: (shape as? RoundedRectangle)?.cornerSize.width))
         }
     }
 }

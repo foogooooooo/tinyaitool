@@ -98,7 +98,7 @@ private struct PopoverRow<Content: View>: View {
             if selected {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Theme.thinGlass)
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.highlight, lineWidth: 0.5))
+                    .overlay(RimLight(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), radius: 12))
                     .shadow(color: Theme.shadow.opacity(0.3), radius: 3, x: 0.5, y: 1.5)
                     .matchedGeometryEffect(id: "selection", in: space)
             }

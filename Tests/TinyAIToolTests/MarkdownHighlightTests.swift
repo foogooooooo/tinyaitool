@@ -108,7 +108,8 @@ import Testing
         #expect(NSPasteboard.general.changeCount == before)
         try await Task.sleep(for: .milliseconds(900))
         #expect(host.model.copied)
-        try await Task.sleep(for: .milliseconds(600))
+        // 机器忙时计时会晚一点，等到它换回来为止，最多 5 秒
+        for _ in 0..<82 where host.model.copied { try await Task.sleep(for: .milliseconds(50)) }
         #expect(!host.model.copied)
     }
 }

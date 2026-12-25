@@ -27,7 +27,9 @@ enum Theme {
     /// 薄玻璃：玻璃面板里按钮悬停时亮起的底
     static let thinGlass = dynamic(light: 0xFFFFFF, lightAlpha: 0.72, dark: 0xFFFFFF, darkAlpha: 0.13, glass: 0xFFFFFF, glassAlpha: 0.16)
     static let line = dynamic(light: 0x1F1F1F, lightAlpha: 0.09, dark: 0xFFFFFF, darkAlpha: 0.12, glass: 0xFFFFFF, glassAlpha: 0.14)
-    static let highlight = dynamic(light: 0xFFFFFF, lightAlpha: 0.9, dark: 0xFFFFFF, darkAlpha: 0.2, glass: 0xFFFFFF, glassAlpha: 0.26)
+    /// 实心块的细描边。浮窗里不要，否则左右两侧看着也在发光
+    static let edge = dynamic(light: 0x1F1F1F, lightAlpha: 0.09, dark: 0xFFFFFF, darkAlpha: 0.12, glass: 0xFFFFFF, glassAlpha: 0)
+    static let highlight = dynamic(light: 0xFFFFFF, lightAlpha: 0.9, dark: 0xFFFFFF, darkAlpha: 0.2, glass: 0xFFFFFF, glassAlpha: 0.50)
     /// 玻璃外壳的染色，保证读字
     static let panelTint = dynamic(light: 0xFCFBF8, lightAlpha: 0.62, dark: 0x161E2C, darkAlpha: 0.62, glass: 0x4A4A4C, glassAlpha: 0.60)
     /// 叠在玻璃上的一层薄纱。系统会把染色拉平（深色压在浅色桌面上时发灰、和内容块不是一个色调），只能自己补
@@ -37,9 +39,12 @@ enum Theme {
     static let shadow = dynamic(light: 0x28200F, lightAlpha: 0.20, dark: 0x000000, darkAlpha: 0.50, glass: 0x000000, glassAlpha: 0.30)
 
     // MARK: 浮窗（控制中心那种灰玻璃）
+    /// 浮窗外壳的玻璃。那一点点染色看不出来，但不能去掉：完全不染色的 `.clear` 玻璃不会登记可点区域，
+    /// 面板大部分地方会点穿到后面的窗口。改这里之后跑一遍 `panel-hitscan` 自检
+    static let shellGlass = Glass.clear.tint(Color(white: 0.5).opacity(0.05))
     /// 压在全透玻璃上的中性灰。白桌面上要压得住白字，黑桌面上又要亮起来，所以用灰而不是黑
     static let shellVeil = Color(nsColor: NSColor(hex: 0x606062, alpha: 0.54))
-    /// 玻璃边缘的光。只打在上沿、下沿、右上角和左下角，见 `ShellRim`
+    /// 外壳边缘的光，全场最亮；里面的块和按钮用 `highlight`，弱一档。画法见 `RimLight`
     static let shellRim = Color.white.opacity(0.92)
     /// 开着的开关：浮窗里是白底蓝图标，其他地方是薄玻璃加强调色
     static let onFill = dynamic(light: 0xFFFFFF, lightAlpha: 0.72, dark: 0xFFFFFF, darkAlpha: 0.13, glass: 0xFFFFFF, glassAlpha: 0.96)

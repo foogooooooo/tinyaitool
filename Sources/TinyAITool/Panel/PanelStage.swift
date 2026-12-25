@@ -54,12 +54,12 @@ private struct ShellGlass: View {
                     if let lip = s.lip {
                         Color.clear
                             .frame(width: lip.width, height: lip.height)
-                            .glassEffect(.clear, in: .capsule)
+                            .glassEffect(Theme.shellGlass, in: .capsule)
                             .offset(x: lip.minX, y: lip.minY)
                     }
                     Color.clear
                         .frame(width: s.rect.width, height: s.rect.height)
-                        .glassEffect(.clear, in: .rect(cornerRadius: s.radius, style: .continuous))
+                        .glassEffect(Theme.shellGlass, in: .rect(cornerRadius: s.radius, style: .continuous))
                         .offset(x: s.rect.minX, y: s.rect.minY)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -70,40 +70,10 @@ private struct ShellGlass: View {
                 .fill(Theme.shellVeil)
                 .placed(s.rect)
                 .opacity(s.alpha * s.spread)
-            ShellRim(radius: s.radius)
+            RimLight(shape: RoundedRectangle(cornerRadius: s.radius, style: .continuous), radius: s.radius, color: Theme.shellRim, lineWidth: 1.5)
                 .placed(s.rect)
                 .opacity(s.alpha * s.spread)
         }
-    }
-}
-
-/// 边缘的光：上沿往右绕过右上角，下沿往左绕过左下角；左右两侧和另外两个角不亮
-private struct ShellRim: View {
-    let radius: CGFloat
-
-    var body: some View {
-        GeometryReader { g in
-            let band = min(radius, g.size.height / 2)
-            // 光从暗的那个角之后开始，慢慢亮起来
-            let dark = min(0.4, radius * 0.7 / max(1, g.size.width))
-            let lit = min(0.8, dark + 70 / max(1, g.size.width))
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(Theme.shellRim, lineWidth: 1.5)
-                .mask {
-                    VStack(spacing: 0) {
-                        edge(dark, lit).frame(height: band)
-                        Spacer(minLength: 0)
-                        edge(dark, lit).frame(height: band).rotationEffect(.degrees(180))
-                    }
-                }
-        }
-        .allowsHitTesting(false)
-    }
-
-    /// 上沿那一条的蒙版；下沿转半圈就是
-    private func edge(_ dark: CGFloat, _ lit: CGFloat) -> some View {
-        LinearGradient(stops: [.init(color: .clear, location: dark), .init(color: .black, location: lit)], startPoint: .leading, endPoint: .trailing)
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0.35), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
     }
 }
 
@@ -273,7 +243,6 @@ private struct ToastView: View {
                     .fixedSize()
                     .background(Theme.panelSolid.opacity(0.55), in: Capsule())
                     .floatingGlass(in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 0.75))
                     .shadow(color: Theme.shadow, radius: 10, y: 4)
                     .transition(Motion.isReduced ? .opacity : .offset(y: -10).combined(with: .scale(scale: 0.9)).combined(with: .opacity))
                     .id(text)

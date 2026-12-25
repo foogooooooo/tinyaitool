@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 选中块、滑块用的一小块玻璃：薄玻璃 + 上下沿的细亮边 + 往右下落的影子
+/// 选中块、滑块用的一小块玻璃：薄玻璃 + 边缘光 + 往右下落的影子
 struct LensGlass<S: InsettableShape>: View {
     var shape: S
     /// 选中时边上带一点蓝（底图、主题这类图片式的选项）
@@ -18,11 +18,7 @@ struct LensGlass<S: InsettableShape>: View {
                 ], startPoint: .top, endPoint: .bottom))
             }
             .overlay {
-                shape.strokeBorder(LinearGradient(stops: [
-                    .init(color: Theme.highlight, location: 0),
-                    .init(color: Theme.highlight.opacity(0.15), location: 0.5),
-                    .init(color: Theme.highlight.opacity(0.7), location: 1)
-                ], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                RimLight(shape: shape, radius: (shape as? RoundedRectangle)?.cornerSize.width)
             }
             .overlay { shape.strokeBorder(ring ? Theme.accent : Theme.line, lineWidth: ring ? 1.5 : 0.5) }
             .compositingGroup()
