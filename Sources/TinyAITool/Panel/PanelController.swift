@@ -19,6 +19,7 @@ final class StageWindow: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         isMovable = false
+        // 不要碰 ignoresMouseEvents：设过一次（哪怕是 false），透明处就不再自动点穿，整个屏幕都会被挡住
         animationBehavior = .none
         level = .statusBar + 1
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]

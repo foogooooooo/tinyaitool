@@ -222,7 +222,9 @@ struct PermissionCard: View {
                     .contentTransition(.opacity)
             }
             Spacer(minLength: 0)
+            // 不进 Tab 顺序：开着「键盘导航」时，小窗一出来焦点框会落在它身上，像是催人关掉。用键盘关按 Esc
             GlassIconButton(symbol: "xmark", help: "关闭", size: 24, symbolSize: 10.5, action: close)
+                .focusable(false)
         }
     }
 }

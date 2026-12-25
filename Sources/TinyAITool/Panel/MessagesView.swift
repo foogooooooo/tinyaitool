@@ -12,6 +12,8 @@ struct MessagesView: View {
     @State private var openedAt = Date()
     /// 离开底部之后又来了新内容
     @State private var hasNewBelow = false
+    @State private var lastFollow = FollowClock()
+    @State private var settle: Task<Void, Never>?
 
     var body: some View {
         let session = panel.session
@@ -38,23 +40,32 @@ struct MessagesView: View {
         .slimScroller()
         .onScrollPhaseChange { _, phase in
             isUserScrolling = phase == .interacting || phase == .tracking || phase == .decelerating
+            // 手指停在底部时长出来的内容，松手后补上
+            if phase == .idle, isFollowing, hidden.below > 0.5 { follow() }
         }
         .onScrollGeometryChange(for: Hidden.self) { g in
-            Hidden(above: max(0, g.contentOffset.y), below: max(0, g.contentSize.height - g.contentOffset.y - g.containerSize.height))
+            Hidden(above: max(0, g.contentOffset.y), below: max(0, g.contentSize.height - g.contentOffset.y - g.containerSize.height),
+                   content: g.contentSize.height)
         } action: { old, new in
             hidden = new
-            // 普通鼠标滚轮不一定有滚动阶段：位置往上走、又不是内容变短造成的，就是用户在翻
-            let movedUp = new.above < old.above - 0.5 && new.total > old.total - 0.5
-            if isUserScrolling || movedUp {
-                isFollowing = new.below < 24
-                if isFollowing { hasNewBelow = false }
-            } else if isFollowing, abs(new.total - old.total) > 0.5 {
+            let source: FollowRule.Source = if isUserScrolling || ScrollWheel.isRecent {
+                .user
+            } else if session.isBusy || lastFollow.isRecent {
+                .layout
+            } else {
+                .idle
+            }
+            isFollowing = FollowRule.next(isFollowing: isFollowing, from: old, to: new, source: source)
+            if isFollowing { hasNewBelow = false }
+            if isFollowing, !isUserScrolling, abs(new.total - old.total) > 0.5 {
                 // 内容变长、输入框长高、面板改大小，都会走到这里
                 follow()
             }
         }
         .mask { EdgeFade(above: hidden.above, below: hidden.below) }
         .overlay(alignment: .bottom) { jumpButton }
+        .onChange(of: panel.ui.messagesMaxHeight) { if isFollowing, !isUserScrolling { follow() } }
+        .onDisappear { settle?.cancel() }
         .onChange(of: session.messages.last?.id) {
             // 自己发了新问题，一定回到底部
             isFollowing = true
@@ -70,10 +81,18 @@ struct MessagesView: View {
     }
 
     /// 滚到底。按距离滚，不用「滚到底边」：那个值前后一样，第二次起系统就当没变化。
-    /// 内容放得下时距离是 0，上沿不动，面板往下长。
     private func follow() {
+        lastFollow.at = Date()
         let jump = Date().timeIntervalSince(openedAt) < 0.35 || DemoHarness.isSnapshotting
-        withAnimation(jump ? nil : Motion.resolve(Motion.layout)) { position.scrollTo(y: hidden.total) }
+        let y = FollowRule.target(hidden, maxHeight: panel.ui.messagesMaxHeight)
+        withAnimation(jump ? nil : Motion.resolve(Motion.layout)) { position.scrollTo(y: y) }
+        settle?.cancel()
+        // 面板停稳后没到预计的高度（比如屏幕下面不够），按实际剩下的补滚
+        settle = Task {
+            try? await Task.sleep(for: .seconds(0.7))
+            guard !Task.isCancelled, isFollowing, !isUserScrolling, hidden.below > 1 else { return }
+            withAnimation(Motion.resolve(Motion.layout)) { position.scrollTo(y: hidden.total) }
+        }
     }
 
     private var jumpButton: some View {
@@ -109,10 +128,44 @@ struct MessagesView: View {
     }
 }
 
+/// 该不该继续跟着底部。
+/// 只看位置往上走不够：回答变长时布局自己也会回跳十几个点，会被当成用户在往上翻，从此不再跟随。
+enum FollowRule {
+    enum Source {
+        /// 滚轮、触控板
+        case user
+        /// 正在回答，或刚自动滚过：位置变化是布局带来的，不算数
+        case layout
+        /// 什么都没在动时的位置变化，比如旁白或键盘翻页
+        case idle
+    }
+
+    /// 跟到底要滚到哪。内容一下就变长，面板要过一会儿才长到位；这中间「放不下」是暂时的，
+    /// 照着滚，上面的字就会先跳上去再落回来。所以按面板长完以后算：长得下就一点都不滚。
+    static func target(_ hidden: Hidden, maxHeight: CGFloat) -> CGFloat {
+        min(hidden.total, max(0, hidden.content - maxHeight))
+    }
+
+    static func next(isFollowing: Bool, from old: Hidden, to new: Hidden, source: Source) -> Bool {
+        guard source != .layout else { return isFollowing }
+        // 内容变短也会让位置变小，那不是往上翻
+        if new.above < old.above - 0.01, new.total > old.total - 0.5 { return new.below < 2 }
+        return isFollowing || (source == .user && new.below < 24)
+    }
+}
+
+/// 上次自动滚动的时间。放在引用里，改它不用重画
+@MainActor private final class FollowClock {
+    var at = Date.distantPast
+    var isRecent: Bool { Date().timeIntervalSince(at) < 0.6 }
+}
+
 /// 滚动区上下两头各藏着多少内容
-private struct Hidden: Equatable {
+struct Hidden: Equatable {
     var above: CGFloat = 0
     var below: CGFloat = 0
+    /// 内容总高
+    var content: CGFloat = 0
     /// 滚到底时的位置
     var total: CGFloat { above + below }
 }

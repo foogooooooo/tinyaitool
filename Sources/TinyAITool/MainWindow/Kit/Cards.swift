@@ -29,6 +29,7 @@ struct SettingsPage<Accessory: View, Content: View>: View {
             }
             .contentMargins(.top, Metrics.headerHeight, for: .scrollContent)
             .contentMargins(.top, Metrics.headerHeight, for: .scrollIndicators)
+            .slimScroller(topInset: Metrics.headerHeight)
             .fadeEdges(top: (Metrics.headerHeight - 20, 20), bottom: 0)
             PageHeader(title: title) { accessory }
                 .padding(.horizontal, Metrics.pagePadding)

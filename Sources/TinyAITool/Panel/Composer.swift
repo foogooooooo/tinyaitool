@@ -3,8 +3,8 @@ import SwiftUI
 /// 输入区：附件托盘 → 文字 → 一行工具。
 struct Composer: View {
     @Environment(PanelContext.self) private var panel
-    @State private var textHeight: CGFloat = 20
-    @State private var isEmpty = true
+    /// 量出来之前是 0，先按一行画
+    @State private var textHeight: CGFloat = 0
     @State private var glow = 0.0
 
     var body: some View {
@@ -46,12 +46,13 @@ struct Composer: View {
     }
 
     private var input: some View {
-        ComposerTextView(panel: panel, textSize: panel.textSize, maxHeight: 168, height: $textHeight, isEmpty: $isEmpty)
-            .frame(height: textHeight)
+        ComposerTextView(panel: panel, textSize: panel.textSize, maxHeight: 168, height: $textHeight)
+            .frame(height: max(textHeight, ComposerTextView.lineHeight(panel.textSize)))
             .frame(maxWidth: .infinity)
             .alignmentGuide(.firstTextBaseline) { [size = panel.textSize] _ in size * 0.99 }
             .overlay(alignment: .topLeading) {
-                if isEmpty {
+                // 直接看草稿，不另存一份「是否为空」：两份对不上时提示会和文字叠在一起
+                if panel.session.draft.isEmpty {
                     Text(placeholder)
                         .font(Theme.body(panel.textSize))
                         .foregroundStyle(Theme.textMuted.opacity(0.85))

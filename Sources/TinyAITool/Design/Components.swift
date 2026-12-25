@@ -172,9 +172,9 @@ struct KeyCap: View {
 extension View {
     /// 插着鼠标时系统会换成又粗又带底槽、还占一列位置的滚动条，在玻璃上很扎眼。
     /// 这里自己画一条悬浮的细条，滚动时才出现。用户在系统设置里明确选了「始终显示」就用系统的。
-    /// `fadesEdges`：藏着内容的那一头渐隐
-    func slimScroller(fadesEdges: Bool = false) -> some View {
-        modifier(SlimScroller(fadesEdges: fadesEdges))
+    /// `fadesEdges`：藏着内容的那一头渐隐；`topInset`：上面被标题盖住的高度，滑块从它下面开始
+    func slimScroller(fadesEdges: Bool = false, topInset: CGFloat = 0) -> some View {
+        modifier(SlimScroller(fadesEdges: fadesEdges, topInset: topInset))
     }
 }
 
@@ -203,6 +203,8 @@ struct SlimScrollerMetrics: Equatable {
     var offset: CGFloat = 0
     var content: CGFloat = 0
     var container: CGFloat = 0
+    /// 滑轨上面让开多少
+    var topInset: CGFloat = 0
 
     static let inset: CGFloat = 4
     static let minThumb: CGFloat = 26
@@ -210,13 +212,31 @@ struct SlimScrollerMetrics: Equatable {
     /// 滑块的上沿和长度；内容放得下时没有滑块。拉过头时滑块压短，和系统一样
     var thumb: (y: CGFloat, height: CGFloat)? {
         guard container > 40, content > container + 1 else { return nil }
-        let track = container - Self.inset * 2
+        let track = container - topInset - Self.inset * 2
         let full = max(Self.minThumb, track * container / content)
         let range = content - container
         let over = max(0, -offset) + max(0, offset - range)
         let height = max(8, full - over)
         let y = (track - height) * min(1, max(0, offset / range))
-        return (Self.inset + y, height)
+        return (topInset + Self.inset + y, height)
+    }
+}
+
+/// 刚才有没有人在滚：触控板、滚轮、惯性都算。
+/// 滚动阶段分不清「人在滚」和「跟着回答自动往下走」，只能直接看事件
+@MainActor enum ScrollWheel {
+    private(set) static var last = Date.distantPast
+    private static var monitor: Any?
+    static var isActive: Bool { Date().timeIntervalSince(last) < 0.25 }
+    /// 滚轮停了以后，系统的平滑滚动还会走一小段
+    static var isRecent: Bool { Date().timeIntervalSince(last) < 0.6 }
+
+    static func watch() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            last = Date()
+            return event
+        }
     }
 }
 
@@ -226,20 +246,11 @@ private struct SlimScroller: ViewModifier {
         var metrics = SlimScrollerMetrics()
         var isShown = false
         @ObservationIgnored var hide: Task<Void, Never>?
-        /// 上次停稳的位置
-        @ObservationIgnored private var anchor: CGFloat = 0
 
         func moved(_ new: SlimScrollerMetrics, byUser: Bool) {
-            // 内容自己变长（正在出回答）不算滚动，不闪滑块
-            let resized = new.content != metrics.content || new.container != metrics.container
+            let moved = new.offset != metrics.offset
             metrics = new
-            guard byUser, !resized else {
-                anchor = new.offset
-                return
-            }
-            // 弹出层缩放时取整会让位置抖不到 1pt，也不算
-            guard isShown || abs(new.offset - anchor) > 2 else { return }
-            anchor = new.offset
+            guard byUser, moved else { return }
             isShown = true
             hide?.cancel()
             hide = Task { [weak self] in
@@ -250,20 +261,21 @@ private struct SlimScroller: ViewModifier {
     }
 
     let fadesEdges: Bool
+    let topInset: CGFloat
     private let usesSystem = UserDefaults.standard.string(forKey: "AppleShowScrollBars") == "Always"
     @SwiftUI.State private var state = State()
-    @SwiftUI.State private var phase = ScrollPhase.idle
 
     func body(content: Content) -> some View {
         content
             .scrollIndicators(usesSystem ? .visible : .never)
-            .onScrollPhaseChange { _, new in phase = new }
+            .onAppear { ScrollWheel.watch() }
             .onScrollGeometryChange(for: SlimScrollerMetrics.self) {
                 SlimScrollerMetrics(offset: $0.contentOffset.y + $0.contentInsets.top,
                                     content: $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom,
-                                    container: $0.containerSize.height)
+                                    container: $0.containerSize.height,
+                                    topInset: topInset)
             } action: { _, new in
-                state.moved(new, byUser: phase != .animating)
+                state.moved(new, byUser: ScrollWheel.isActive)
             }
             .mask { Fade(state: state, isOn: fadesEdges) }
             .overlay(alignment: .topTrailing) { if !usesSystem { Thumb(state: state) } }

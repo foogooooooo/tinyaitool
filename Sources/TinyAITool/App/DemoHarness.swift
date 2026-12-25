@@ -33,6 +33,7 @@ enum DemoHarness {
         let w = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.level = .normal
+        w.ignoresMouseEvents = true
         w.contentView = NSHostingView(rootView: DemoBackdrop())
         w.orderBack(nil)
         keepAlive.append(w)
@@ -40,9 +41,11 @@ enum DemoHarness {
         return w
     }
 
-    /// 把要演示的窗口放在背景板正上方、用户窗口下方，不抢焦点
+    /// 把要演示的窗口放在背景板正上方、用户窗口下方，不抢焦点，点到了也不会被激活
     static func present(_ window: NSWindow) {
         window.level = .normal
+        // 显式设过（哪怕设回 false）就不再按透明度穿透了，所以测穿透时一次都不能碰
+        if ProcessInfo.processInfo.environment["TINYAI_DEMO_CLICKS"] != "1" { window.ignoresMouseEvents = true }
         if let backdropWindow {
             window.order(.above, relativeTo: backdropWindow.windowNumber)
         } else {

@@ -616,6 +616,7 @@ private struct ModelSection: View {
                     }
                     .padding(5)
                 }
+                .slimScroller(fadesEdges: true)
                 .frame(height: min(CGFloat(hits.count) * 29 + 10, 214))
             }
         }

@@ -233,7 +233,10 @@ private struct ToastView: View {
                     .frame(height: 30)
                     .frame(maxWidth: 320)
                     .fixedSize()
+                    .background(Theme.panelSolid.opacity(0.55), in: Capsule())
                     .floatingGlass(in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 0.75))
+                    .shadow(color: Theme.shadow, radius: 10, y: 4)
                     .transition(Motion.isReduced ? .opacity : .offset(y: -10).combined(with: .scale(scale: 0.9)).combined(with: .opacity))
                     .id(text)
             }
@@ -365,17 +368,22 @@ private struct ZoomLayer: View {
 
     var body: some View {
         GeometryReader { g in
-            if let z = panel.ui.zoomed {
-                ZStack(alignment: .topLeading) {
+            // 外层一直在，两块各自进出：套在同一个 if 里时，里层的过渡不会执行，只剩整体淡入
+            ZStack(alignment: .topLeading) {
+                if panel.ui.zoomed != nil {
                     Color.black.opacity(0.45)
                         .contentShape(.rect)
                         .onTapGesture { panel.ui.closeZoom() }
                         .transition(.opacity)
+                }
+                if let z = panel.ui.zoomed {
                     ZoomedImageView(zoomed: z, stage: g.size)
-                        .transition(.modifier(
+                        .transition(Motion.isReduced ? .opacity : .modifier(
                             active: ZoomEffect(progress: 0, zoomed: z, stage: g.size),
                             identity: ZoomEffect(progress: 1, zoomed: z, stage: g.size)
                         ))
+                        // 收回时两块都在退场，不指定层级遮罩会跑到图上面，图先暗一下
+                        .zIndex(1)
                 }
             }
         }

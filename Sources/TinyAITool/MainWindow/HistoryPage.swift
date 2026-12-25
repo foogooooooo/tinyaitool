@@ -83,7 +83,7 @@ private struct ConversationList: View {
                     .padding(.bottom, 12)
                     .animation(Motion.resolve(Motion.layout), value: groups)
                 }
-                .scrollIndicators(.automatic)
+                .slimScroller()
                 .fadeEdges(top: (0, 6), bottom: 18)
                 .onChange(of: history.selectedID) { _, id in
                     if history.listHasKeys, let id { withAnimation(Motion.hoverIn) { scroller.scrollTo(id) } }
@@ -179,6 +179,7 @@ private struct ConversationDetail: View {
                         .padding(.vertical, 16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .slimScroller()
                     .id(c.id)
                     .transition(.asymmetric(insertion: .opacity.animation(Motion.resolve(Motion.content)), removal: .identity))
                 }

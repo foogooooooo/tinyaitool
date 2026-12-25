@@ -10,6 +10,28 @@ func registerPanelScenes() {
         d.after(2.2) { $0.panel.toggle(.icon) }
     }
     // 收到一半再点开
+    // 自检：面板上的点击归面板，透明处要点得穿。要带 TINYAI_DEMO_CLICKS=1 跑，结果打印在终端
+    DemoHarness.scenes["panel-hittest"] = { _ in
+        let d = PanelDemo()
+        @MainActor func probe(_ label: String) {
+            let mine = NSApp.windows.filter { $0.isVisible }
+            guard let stage = mine.first(where: { $0 is NSPanel }) else { return print("no stage") }
+            let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { $0[kCGWindowNumber as String] as? Int }
+            guard let i = list.firstIndex(of: stage.windowNumber) else { return print("stage not listed") }
+            let above = i > 0 ? list[i - 1] : 0
+            func hit(_ x: CGFloat, _ y: CGFloat) -> String {
+                let p = CGPoint(x: stage.frame.minX + x, y: stage.frame.maxY - y)
+                let n = NSWindow.windowNumber(at: p, belowWindowWithWindowNumber: above)
+                return n == stage.windowNumber ? "STAGE" : "through"
+            }
+            print(label, "panel header", hit(575, 60), "| composer", hit(575, 150), "| far left", hit(60, 400), "| just left of panel", hit(320, 100), "| 60 below panel", hit(575, 330), "| menu bar", hit(300, 10))
+        }
+        d.after(0.3) { _ in probe("hidden:") }
+        d.after(0.5) { $0.panel.toggle(.icon) }
+        d.after(1.8) { _ in probe("open:") }
+        d.after(2.0) { $0.panel.toggle(.icon) }
+        d.after(3.2) { _ in probe("closed:") }
+    }
     DemoHarness.scenes["panel-interrupt"] = { _ in
         let d = PanelDemo()
         d.after(0.5) { $0.panel.toggle(.icon) }
@@ -27,6 +49,29 @@ func registerPanelScenes() {
         d.after(0.3) { $0.panel.toggle(.icon) }
         d.after(1.1) { $0.ask("Liquid Glass 怎么用？") }
         d.after(12) { $0.ask("短一点") }
+    }
+    // 回答写到一半往上翻，停一会儿再翻回底部。滚轮事件只发给自己的窗口，不动真鼠标
+    DemoHarness.scenes["panel-scroll"] = { _ in
+        let d = PanelDemo()
+        @MainActor func scrollView(_ view: NSView) -> NSScrollView? {
+            if let s = view as? NSScrollView, !(s.documentView is NSTextView), s.contentView.bounds.height > 150 { return s }
+            for v in view.subviews { if let s = scrollView(v) { return s } }
+            return nil
+        }
+        @MainActor func wheel(_ lines: Int32) {
+            guard let stage = NSApp.windows.first(where: { $0.isVisible && $0 is NSPanel }), let root = stage.contentView,
+                  let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0),
+                  let event = NSEvent(cgEvent: cg) else { return }
+            // 坐标带不进事件里，所以走一遍 App（让滚轮监听看见），再直接交给滚动视图
+            NSApp.sendEvent(event)
+            guard let target = scrollView(root) else { return print("no scroll view") }
+            target.scrollWheel(with: event)
+        }
+        d.after(0.3) { $0.panel.toggle(.icon) }
+        d.after(1.1) { $0.ask("Liquid Glass 怎么用？") }
+        for i in 0..<3 { d.after(4.8 + Double(i) * 0.08) { _ in wheel(3) } }
+        for i in 0..<12 { d.after(7.5 + Double(i) * 0.06) { _ in wheel(-5) } }
+        d.after(9.5) { $0.ask("短一点") }
     }
     DemoHarness.scenes["panel-answer"] = { _ in
         let d = PanelDemo()

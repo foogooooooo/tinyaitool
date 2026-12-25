@@ -3,6 +3,15 @@ import SwiftUI
 
 /// 输入框本体。用 NSTextView 是为了：中文输入法选字时的回车不误发、能接图片粘贴、能精确控制按键。
 final class DraftTextView: NSTextView {
+    /// 宽度变了，换行可能跟着变，高度要重量。刚创建时宽度是 0，第一次有宽度也走这里
+    var onWidthChange: (() -> Void)?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = abs(newSize.width - frame.width) > 0.5
+        super.setFrameSize(newSize)
+        if changed { onWidthChange?() }
+    }
+
     /// 返回 true 表示已处理
     var onCommand: ((Selector) -> Bool)?
     var onPasteImages: (([ImageAttachment]) -> Void)?
@@ -59,7 +68,10 @@ struct ComposerTextView: NSViewRepresentable {
     var textSize: Double
     var maxHeight: CGFloat
     @Binding var height: CGFloat
-    @Binding var isEmpty: Bool
+
+    static func lineHeight(_ size: Double) -> CGFloat {
+        ceil(NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: size)))
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -92,6 +104,7 @@ struct ComposerTextView: NSViewRepresentable {
 
         context.coordinator.textView = view
         view.onCommand = { [weak c = context.coordinator] in c?.handle($0) ?? false }
+        view.onWidthChange = { [weak c = context.coordinator] in c?.measureSoon() }
         view.onPasteImages = { [weak panel] in panel?.session.addImages($0) }
         panel.textView = view
         context.coordinator.applyStyle(textSize)
@@ -104,7 +117,9 @@ struct ComposerTextView: NSViewRepresentable {
         if c.textSize != textSize { c.applyStyle(textSize) }
         if c.revision != panel.session.draftRevision {
             c.revision = panel.session.draftRevision
+            c.isUpdating = true
             c.replaceAll(with: panel.session.draft)
+            c.isUpdating = false
         }
         c.measureSoon()
     }
@@ -115,7 +130,8 @@ struct ComposerTextView: NSViewRepresentable {
         weak var textView: DraftTextView?
         var revision = 0
         var textSize = 0.0
-        private var measuredWidth: CGFloat = 0
+        /// 正在 SwiftUI 的刷新过程里。这时写界面状态可能被直接丢掉，要等刷新完
+        var isUpdating = false
 
         init(_ parent: ComposerTextView) { self.parent = parent }
 
@@ -153,7 +169,13 @@ struct ComposerTextView: NSViewRepresentable {
             guard let textView else { return }
             let s = textView.string
             if parent.panel.session.draft != s { parent.panel.session.draft = s }
-            if parent.isEmpty != s.isEmpty { parent.isEmpty = s.isEmpty }
+            if isUpdating {
+                DispatchQueue.main.async { [weak self] in
+                    self?.measure()
+                    self?.parent.panel.draftChanged()
+                }
+                return
+            }
             measure()
             parent.panel.draftChanged()
         }
@@ -163,10 +185,8 @@ struct ComposerTextView: NSViewRepresentable {
         func measure() {
             guard let textView, let layout = textView.textLayoutManager, textView.bounds.width > 20 else { return }
             layout.ensureLayout(for: layout.documentRange)
-            let line = NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: textSize))
-            let h = min(parent.maxHeight, max(ceil(line), ceil(layout.usageBoundsForTextContainer.height)))
+            let h = min(parent.maxHeight, max(ComposerTextView.lineHeight(textSize), ceil(layout.usageBoundsForTextContainer.height)))
             if abs(h - parent.height) > 0.5 { parent.height = h }
-            if parent.isEmpty != textView.string.isEmpty { parent.isEmpty = textView.string.isEmpty }
         }
 
         func handle(_ selector: Selector) -> Bool {

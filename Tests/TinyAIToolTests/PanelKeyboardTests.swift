@@ -29,7 +29,7 @@ private struct SilentEngine: ChatStreaming {
     }
 
     private func input() -> (DraftTextView, ComposerTextView.Coordinator) {
-        let view = ComposerTextView(panel: panel, textSize: 13.5, maxHeight: 168, height: .constant(20), isEmpty: .constant(true))
+        let view = ComposerTextView(panel: panel, textSize: 13.5, maxHeight: 168, height: .constant(20))
         let c = view.makeCoordinator()
         let text = DraftTextView(usingTextLayoutManager: true)
         text.frame = NSRect(x: 0, y: 0, width: 300, height: 40)
