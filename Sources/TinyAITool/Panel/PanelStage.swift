@@ -53,6 +53,11 @@ private struct ShellGlass: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .opacity(s.alpha)
+            // 水滴时是纯玻璃，撑开的过程中薄纱才浮出来；往里收一点，留出玻璃自己的亮边
+            RoundedRectangle(cornerRadius: max(0, s.radius - 1), style: .continuous)
+                .fill(Theme.panelVeil)
+                .placed(s.rect.insetBy(dx: 1, dy: 1))
+                .opacity(s.alpha * (1 - s.glyphOpacity))
         }
         if s.glyphOpacity > 0.01 {
             Image(systemName: StatusItemController.symbol)

@@ -146,7 +146,8 @@ extension View {
                 .overlay(shape.stroke(Theme.line, lineWidth: 0.5))
                 .shadow(color: Theme.shadow, radius: 14, y: 6)
         } else {
-            glassEffect(interactive ? .regular.tint(Theme.panelTint).interactive() : .regular.tint(Theme.panelTint), in: shape)
+            background(Theme.panelVeil, in: shape)
+                .glassEffect(interactive ? .regular.tint(Theme.panelTint).interactive() : .regular.tint(Theme.panelTint), in: shape)
         }
     }
 }
@@ -163,5 +164,137 @@ struct KeyCap: View {
             .frame(minWidth: 18, minHeight: 17)
             .background(Theme.slot, in: .rect(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.line, lineWidth: 0.5))
+    }
+}
+
+// MARK: - 滚动条
+
+extension View {
+    /// 插着鼠标时系统会换成又粗又带底槽、还占一列位置的滚动条，在玻璃上很扎眼。
+    /// 这里自己画一条悬浮的细条，滚动时才出现。用户在系统设置里明确选了「始终显示」就用系统的。
+    /// `fadesEdges`：藏着内容的那一头渐隐
+    func slimScroller(fadesEdges: Bool = false) -> some View {
+        modifier(SlimScroller(fadesEdges: fadesEdges))
+    }
+}
+
+/// 上下边缘渐隐：藏着内容的那一头才淡，刚开始滚时慢慢出现
+struct EdgeFade: View {
+    var above: CGFloat
+    var below: CGFloat
+    static let height: CGFloat = 18
+
+    var body: some View {
+        VStack(spacing: 0) {
+            edge(above, .top)
+            Color.black
+            edge(below, .bottom)
+        }
+    }
+
+    private func edge(_ hidden: CGFloat, _ side: UnitPoint) -> some View {
+        LinearGradient(colors: [.black.opacity(1 - min(1, hidden / Self.height)), .black],
+                       startPoint: side, endPoint: side == .top ? .bottom : .top)
+            .frame(height: Self.height)
+    }
+}
+
+struct SlimScrollerMetrics: Equatable {
+    var offset: CGFloat = 0
+    var content: CGFloat = 0
+    var container: CGFloat = 0
+
+    static let inset: CGFloat = 4
+    static let minThumb: CGFloat = 26
+
+    /// 滑块的上沿和长度；内容放得下时没有滑块。拉过头时滑块压短，和系统一样
+    var thumb: (y: CGFloat, height: CGFloat)? {
+        guard container > 40, content > container + 1 else { return nil }
+        let track = container - Self.inset * 2
+        let full = max(Self.minThumb, track * container / content)
+        let range = content - container
+        let over = max(0, -offset) + max(0, offset - range)
+        let height = max(8, full - over)
+        let y = (track - height) * min(1, max(0, offset / range))
+        return (Self.inset + y, height)
+    }
+}
+
+private struct SlimScroller: ViewModifier {
+    /// 每帧都在变，只让滑块自己重画，不牵动列表
+    @MainActor @Observable final class State {
+        var metrics = SlimScrollerMetrics()
+        var isShown = false
+        @ObservationIgnored var hide: Task<Void, Never>?
+        /// 上次停稳的位置
+        @ObservationIgnored private var anchor: CGFloat = 0
+
+        func moved(_ new: SlimScrollerMetrics, byUser: Bool) {
+            // 内容自己变长（正在出回答）不算滚动，不闪滑块
+            let resized = new.content != metrics.content || new.container != metrics.container
+            metrics = new
+            guard byUser, !resized else {
+                anchor = new.offset
+                return
+            }
+            // 弹出层缩放时取整会让位置抖不到 1pt，也不算
+            guard isShown || abs(new.offset - anchor) > 2 else { return }
+            anchor = new.offset
+            isShown = true
+            hide?.cancel()
+            hide = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(0.8))
+                if !Task.isCancelled { self?.isShown = false }
+            }
+        }
+    }
+
+    let fadesEdges: Bool
+    private let usesSystem = UserDefaults.standard.string(forKey: "AppleShowScrollBars") == "Always"
+    @SwiftUI.State private var state = State()
+    @SwiftUI.State private var phase = ScrollPhase.idle
+
+    func body(content: Content) -> some View {
+        content
+            .scrollIndicators(usesSystem ? .visible : .never)
+            .onScrollPhaseChange { _, new in phase = new }
+            .onScrollGeometryChange(for: SlimScrollerMetrics.self) {
+                SlimScrollerMetrics(offset: $0.contentOffset.y + $0.contentInsets.top,
+                                    content: $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom,
+                                    container: $0.containerSize.height)
+            } action: { _, new in
+                state.moved(new, byUser: phase != .animating)
+            }
+            .mask { Fade(state: state, isOn: fadesEdges) }
+            .overlay(alignment: .topTrailing) { if !usesSystem { Thumb(state: state) } }
+    }
+
+    private struct Fade: View {
+        let state: State
+        let isOn: Bool
+        var body: some View {
+            if isOn {
+                EdgeFade(above: max(0, state.metrics.offset),
+                         below: max(0, state.metrics.content - state.metrics.offset - state.metrics.container))
+            } else {
+                Color.black
+            }
+        }
+    }
+
+    private struct Thumb: View {
+        let state: State
+        var body: some View {
+            if let t = state.metrics.thumb {
+                Capsule()
+                    .fill(Theme.textMuted.opacity(0.55))
+                    .frame(width: 4, height: t.height)
+                    .offset(x: -2, y: t.y)
+                    .opacity(state.isShown ? 1 : 0)
+                    .animation(state.isShown ? Motion.hoverIn : .easeOut(duration: 0.3), value: state.isShown)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }

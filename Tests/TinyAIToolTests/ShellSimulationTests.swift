@@ -44,6 +44,25 @@ private let rest = ShellSimulation.Rest(centerX: 575, top: 42, width: 460, heigh
         #expect(tallest > 180 && tallest <= 180 * 1.08)
     }
 
+    /// 收进图标的最后一段是化掉的：消失前已经很小、很淡，图标和菜单栏里的对齐
+    @Test func closingDissolvesIntoTheIcon() {
+        var sim = ShellSimulation()
+        sim.open(from: icon, to: rest)
+        run(&sim)
+        sim.close()
+        var last = sim.snapshot
+        var t = 0.0
+        while sim.isVisible, t < 2 {
+            last = sim.snapshot
+            sim.step(1 / 240)
+            t += 1 / 240
+        }
+        #expect(!sim.isVisible && t < 0.7)
+        #expect(last.alpha < 0.08)
+        #expect(last.rect.height < 30)
+        #expect(abs(last.glyphCenter.y - bar / 2) < 0.5)
+    }
+
     @Test func widthArrivesBeforeHeight() {
         var sim = ShellSimulation()
         sim.open(from: icon, to: rest)

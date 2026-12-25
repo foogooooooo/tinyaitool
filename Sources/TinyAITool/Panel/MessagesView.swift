@@ -35,7 +35,7 @@ struct MessagesView: View {
         }
         .scrollPosition($position)
         .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(.automatic)
+        .slimScroller()
         .onScrollPhaseChange { _, phase in
             isUserScrolling = phase == .interacting || phase == .tracking || phase == .decelerating
         }
@@ -115,27 +115,6 @@ private struct Hidden: Equatable {
     var below: CGFloat = 0
     /// 滚到底时的位置
     var total: CGFloat { above + below }
-}
-
-/// 上下边缘渐隐：藏着内容的那一头才淡，刚开始滚时慢慢出现
-private struct EdgeFade: View {
-    var above: CGFloat
-    var below: CGFloat
-    private static let height: CGFloat = 18
-
-    var body: some View {
-        VStack(spacing: 0) {
-            edge(above, .top)
-            Color.black
-            edge(below, .bottom)
-        }
-    }
-
-    private func edge(_ hidden: CGFloat, _ side: UnitPoint) -> some View {
-        LinearGradient(colors: [.black.opacity(1 - min(1, hidden / Self.height)), .black],
-                       startPoint: side, endPoint: side == .top ? .bottom : .top)
-            .frame(height: Self.height)
-    }
 }
 
 extension PanelUI {

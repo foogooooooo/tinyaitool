@@ -196,7 +196,7 @@ private struct FakeMenuBar: View {
     let iconX: CGFloat
     var body: some View {
         ZStack(alignment: .leading) {
-            Color.white.opacity(0.55)
+            Color.white.opacity(DemoBackdrop.isDark ? 0.06 : 0.55)
             HStack(spacing: 16) {
                 Image(systemName: "apple.logo")
                 Text("Safari").fontWeight(.bold)
@@ -209,6 +209,6 @@ private struct FakeMenuBar: View {
             }
             .font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 14)
         }
-        .foregroundStyle(.black.opacity(0.85))
+        .foregroundStyle(DemoBackdrop.isDark ? .white.opacity(0.9) : .black.opacity(0.85))
     }
 }

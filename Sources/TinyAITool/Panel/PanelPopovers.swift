@@ -15,53 +15,47 @@ struct PopoverLayer: View {
                         .offset(x: r.minX, y: r.minY)
                         .onTapGesture { panel.ui.closePopover() }
                 }
-                switch panel.ui.popover {
-                case .models:
-                    let a = panel.ui.anchors[.models] ?? .zero
+                let models = panel.ui.anchors[.models] ?? .zero
+                slot(.models, width: 280, x: models.minX - 6, y: models.maxY + 5, stage: g.size, grow: UnitPoint(x: 0.18, y: 0)) {
                     ModelsPopover()
-                        .frame(width: 280)
-                        .popoverPlacement(x: a.minX - 6, y: a.maxY + 5, stage: g.size, width: 280, grow: UnitPoint(x: 0.18, y: 0))
-                case .history:
-                    let a = panel.ui.anchors[.history] ?? .zero
-                    HistoryPopover()
-                        .frame(width: 330)
-                        .popoverPlacement(x: a.midX - 250, y: a.maxY + 5, stage: g.size, width: 330, grow: UnitPoint(x: 250 / 330, y: 0))
-                case .commands:
-                    let a = panel.ui.anchors[.composer] ?? .zero
-                    CommandsPopover()
-                        .frame(width: min(340, a.width))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .modifier(AboveAnchor(anchor: a, estimated: CommandsPopover.listHeight(panel.config.config.commands.count) + 12))
-                case nil:
-                    EmptyView()
                 }
+                let history = panel.ui.anchors[.history] ?? .zero
+                slot(.history, width: 330, x: history.midX - 250, y: history.maxY + 5, stage: g.size, grow: UnitPoint(x: 250 / 330, y: 0)) {
+                    HistoryPopover()
+                }
+                commandsSlot
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
-}
 
-private extension View {
-    func popoverPlacement(x: CGFloat, y: CGFloat, stage: CGSize, width: CGFloat, grow: UnitPoint) -> some View {
-        let cx = min(max(10, x), stage.width - width - 10)
-        return transition(.popover(grow)).offset(x: cx, y: y)
+    /// 位置写在一直存在的外层上，过渡写在里层：缩放的支点才会落在按钮下面，而不是舞台左上角
+    private func slot(_ kind: PanelUI.Popover, width: CGFloat, x: CGFloat, y: CGFloat, stage: CGSize, grow: UnitPoint,
+                      @ViewBuilder content: () -> some View) -> some View {
+        ZStack(alignment: .topLeading) {
+            if panel.ui.popover == kind {
+                content().transition(.popover(grow))
+            }
+        }
+        .frame(width: width, alignment: .topLeading)
+        .offset(x: min(max(10, x), stage.width - width - 10), y: y)
     }
-}
 
-/// 从输入框上沿往上长；上面放不下（面板贴着菜单栏）就从下沿往下长
-private struct AboveAnchor: ViewModifier {
-    let anchor: CGRect
-    /// 估算值先用上，第一帧就在对的那一侧
-    var estimated: CGFloat
-    @State private var measured: CGFloat = 0
-    private var height: CGFloat { measured > 0 ? measured : estimated }
-    private var fitsAbove: Bool { anchor.minY - max(height, estimated) - 7 > 40 }
-
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured = $0 }
-            .transition(.popover(UnitPoint(x: 0.1, y: fitsAbove ? 1 : 0)))
-            .offset(x: anchor.minX, y: fitsAbove ? anchor.minY - height - 7 : anchor.maxY + 7)
+    /// 指令列表从输入框上沿往上长；上面放不下（面板贴着菜单栏）就从下沿往下长。
+    /// 用全部指令的高度来判断，边打字边过滤时不会换边
+    private var commandsSlot: some View {
+        let a = panel.ui.anchors[.composer] ?? .zero
+        let above = a.minY - CommandsPopover.listHeight(panel.config.config.commands.count) - 19 > 40
+        return ZStack {
+            if panel.ui.popover == .commands {
+                CommandsPopover()
+                    .frame(width: max(0, min(340, a.width)))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.popover(UnitPoint(x: 0.1, y: above ? 1 : 0)))
+            }
+        }
+        .frame(height: above ? max(0, a.minY - 7) : nil, alignment: .bottomLeading)
+        .offset(x: a.minX, y: above ? 0 : a.maxY + 7)
     }
 }
 
@@ -77,7 +71,6 @@ private struct PopoverBox<Content: View>: View {
     var body: some View {
         content
             .padding(6)
-            .background(Theme.panelTint.opacity(0.55), in: .rect(cornerRadius: 18, style: .continuous))
             .floatingGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .shadow(color: Theme.shadow.opacity(0.8), radius: 20, x: 1, y: 9)
     }
@@ -120,6 +113,57 @@ private struct PopoverRow<Content: View>: View {
 private extension View {
     func slidingSelection(_ value: Int) -> some View {
         animation(Motion.isReduced ? nil : .spring(duration: 0.24, bounce: 0.12), value: value)
+    }
+}
+
+/// 弹出层里等高列表的尺寸和滚动规则
+struct PopoverListLayout: Equatable {
+    var count: Int
+    /// 行高加间隔
+    var step: CGFloat
+    /// 最多完整露出几行；更多时多露半行，看得出下面还有
+    var fullRows: Int
+
+    var height: CGFloat { count > fullRows ? (CGFloat(fullRows) + 0.5) * step : max(0, CGFloat(count) * step - 1) }
+
+    /// 让第 index 行完整露在渐隐区之外，要滚到哪；已经看得见就不滚
+    func scrollTarget(for index: Int, offset: CGFloat) -> CGFloat? {
+        let content = CGFloat(count) * step - 1, range = max(0, content - height)
+        guard range > 0, (0..<count).contains(index) else { return nil }
+        let top = CGFloat(index) * step, bottom = top + step - 1
+        let highest = max(0, top - EdgeFade.height), lowest = min(range, bottom + EdgeFade.height - height)
+        if offset > highest + 1 { return highest }
+        if offset < lowest - 1 { return lowest }
+        return nil
+    }
+}
+
+private struct PopoverList<Rows: View>: View {
+    let layout: PopoverListLayout
+    let selection: Int
+    let rows: Rows
+    @State private var position = ScrollPosition()
+    @State private var offset: CGFloat = 0
+
+    init(count: Int, step: CGFloat, fullRows: Int, selection: Int, @ViewBuilder rows: () -> Rows) {
+        layout = PopoverListLayout(count: count, step: step, fullRows: fullRows)
+        self.selection = selection
+        self.rows = rows()
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 1) { rows }.slidingSelection(selection)
+        }
+        .scrollPosition($position)
+        .scrollBounceBehavior(.basedOnSize)
+        .slimScroller(fadesEdges: true)
+        .frame(height: layout.height)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { offset = $1 }
+        .onChange(of: selection) { _, i in
+            guard let y = layout.scrollTarget(for: i, offset: offset) else { return }
+            withAnimation(Motion.isReduced ? nil : .spring(duration: 0.24, bounce: 0)) { position.scrollTo(y: y) }
+        }
     }
 }
 
@@ -166,9 +210,10 @@ private struct ModelsPopover: View {
 }
 
 private struct CommandsPopover: View {
-    /// 最多完整露出 7 条；更多时多露半条，看得出下面还有
+    private static let rowStep: CGFloat = 43
+    private static let fullRows = 7
     static func listHeight(_ count: Int) -> CGFloat {
-        count > 7 ? 7.5 * 43 : max(0, CGFloat(count) * 43 - 1)
+        PopoverListLayout(count: count, step: rowStep, fullRows: fullRows).height
     }
 
     @Environment(PanelContext.self) private var panel
@@ -177,29 +222,17 @@ private struct CommandsPopover: View {
     var body: some View {
         let matches = panel.slashMatches
         PopoverBox {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 1) {
-                        ForEach(Array(matches.enumerated()), id: \.element.id) { i, command in
-                            PopoverRow(index: i, space: space, height: 42) {
-                                panel.choose(command)
-                            } content: {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(command.label).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
-                                    Text(command.prompt).font(.system(size: 11)).foregroundStyle(Theme.textMuted)
-                                }
-                                .lineLimit(1)
-                            }
-                            .id(command.id)
+            PopoverList(count: matches.count, step: Self.rowStep, fullRows: Self.fullRows, selection: panel.ui.selection) {
+                ForEach(Array(matches.enumerated()), id: \.element.id) { i, command in
+                    PopoverRow(index: i, space: space, height: 42) {
+                        panel.choose(command)
+                    } content: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(command.label).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                            Text(command.prompt).font(.system(size: 11)).foregroundStyle(Theme.textMuted)
                         }
+                        .lineLimit(1)
                     }
-                    .slidingSelection(panel.ui.selection)
-                }
-                .scrollIndicators(.automatic)
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: Self.listHeight(matches.count))
-                .onChange(of: panel.ui.selection) { _, i in
-                    if matches.indices.contains(i) { proxy.scrollTo(matches[i].id) }
                 }
             }
         }
@@ -210,15 +243,10 @@ private struct HistoryPopover: View {
     @Environment(PanelContext.self) private var panel
     @Namespace private var space
     @FocusState private var focused: Bool
-    /// 列表滚到哪了
-    @State private var offset: CGFloat = 0
-    /// 一行 48，间隔 1
-    private static let rowStep: CGFloat = 49
 
     var body: some View {
         @Bindable var ui = panel.ui
         let rows = panel.historyRows
-        let listHeight = min(CGFloat(rows.count) * Self.rowStep, 6 * Self.rowStep)
         PopoverBox {
             VStack(spacing: 5) {
                 HStack(spacing: 7) {
@@ -249,28 +277,10 @@ private struct HistoryPopover: View {
                         .foregroundStyle(Theme.textMuted)
                         .frame(maxWidth: .infinity, minHeight: 74)
                 } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 1) {
-                                ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                                    HistoryRow(index: i, row: row, space: space)
-                                }
-                            }
-                            .slidingSelection(ui.selection)
-                        }
-                        .scrollIndicators(.automatic)
-                        .scrollEdgeEffectStyle(.soft, for: .vertical)
-                        .frame(height: listHeight)
-                        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { offset = $1 }
-                        .onChange(of: ui.selection) { _, i in
-                            guard rows.indices.contains(i) else { return }
-                            // 看得见就不滚：交给系统判断时，按需加载的列表会多滚一行
-                            let top = CGFloat(i) * Self.rowStep
-                            if top < offset - 1 {
-                                proxy.scrollTo(rows[i].id, anchor: .top)
-                            } else if top + Self.rowStep > offset + listHeight + 2 {
-                                proxy.scrollTo(rows[i].id, anchor: .bottom)
-                            }
+                    // 一行 48，间隔 1
+                    PopoverList(count: rows.count, step: 49, fullRows: 6, selection: ui.selection) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                            HistoryRow(index: i, row: row, space: space)
                         }
                     }
                 }

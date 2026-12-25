@@ -30,6 +30,8 @@ enum Theme {
     static let highlight = dynamic(light: 0xFFFFFF, lightAlpha: 0.9, dark: 0xFFFFFF, darkAlpha: 0.2)
     /// 玻璃外壳的染色，保证读字
     static let panelTint = dynamic(light: 0xFCFBF8, lightAlpha: 0.62, dark: 0x161E2C, darkAlpha: 0.62)
+    /// 叠在玻璃上的一层薄纱。系统会把染色拉平（深色压在浅色桌面上时发灰、和内容块不是一个色调），只能自己补
+    static let panelVeil = dynamic(light: 0xFCFBF8, lightAlpha: 0.36, dark: 0x161E2C, darkAlpha: 0.60)
     /// 「降低透明度」时的实色外壳
     static let panelSolid = dynamic(light: 0xFCFBF8, dark: 0x1C2434)
     static let shadow = dynamic(light: 0x28200F, lightAlpha: 0.20, dark: 0x000000, darkAlpha: 0.50)

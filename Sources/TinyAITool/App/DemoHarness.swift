@@ -91,18 +91,22 @@ enum DemoHarness {
 }
 
 /// 有明暗、有文字、有色块的背景，方便看玻璃的折射和可读性
+/// `TINYAI_DEMO_BACKDROP=dark` 换成深色桌面
 struct DemoBackdrop: View {
+    static let isDark = ProcessInfo.processInfo.environment["TINYAI_DEMO_BACKDROP"] == "dark"
+
     var body: some View {
         GeometryReader { g in
             ZStack {
-                LinearGradient(colors: [Color(nsColor: .init(hex: 0xE5ECE5)), Color(nsColor: .init(hex: 0xC2D1E0))],
+                LinearGradient(colors: Self.isDark ? [Color(nsColor: .init(hex: 0x1B1E24)), Color(nsColor: .init(hex: 0x0D1522))]
+                                   : [Color(nsColor: .init(hex: 0xE5ECE5)), Color(nsColor: .init(hex: 0xC2D1E0))],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                 Circle().fill(Color(nsColor: .init(hex: 0xE8A07A))).frame(width: 220).position(x: g.size.width * 0.78, y: g.size.height * 0.34)
                 Circle().fill(Color(nsColor: .init(hex: 0x4E7C9A))).frame(width: 300).position(x: g.size.width * 0.18, y: g.size.height * 0.78)
                 VStack(alignment: .leading, spacing: 9) {
                     ForEach(0..<40, id: \.self) { i in
                         Text("第 \(i + 1) 行 · The quick brown fox jumps over the lazy dog 玻璃后面的正文用来检查可读性")
-                            .font(.system(size: 13)).foregroundStyle(.black.opacity(0.75))
+                            .font(.system(size: 13)).foregroundStyle(Self.isDark ? .white.opacity(0.78) : .black.opacity(0.75))
                     }
                 }
                 .padding(20)

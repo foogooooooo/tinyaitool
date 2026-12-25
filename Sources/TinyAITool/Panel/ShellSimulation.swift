@@ -33,6 +33,9 @@ struct ShellSimulation {
         var rect: CGRect { CGRect(x: centerX - width / 2, y: top, width: width, height: height) }
     }
 
+    /// 图标在菜单栏正中。有刘海的屏幕菜单栏更高，不能写死离下沿多远
+    private static func iconY(_ bar: CGFloat) -> CGFloat { bar / 2 }
+
     /// 一帧要画的东西
     struct Snapshot: Equatable {
         var rect: CGRect = .zero
@@ -64,6 +67,8 @@ struct ShellSimulation {
     /// 从撑开到落稳
     static let landing = 0.5
     static let revealDuration = 0.24
+    /// 收到最后，水滴化进图标用的时间
+    static let dissolve = 0.09
     static let revealMax = revealDuration + Motion.contentStagger * 5
 
     private(set) var phase: Phase = .hidden
@@ -117,12 +122,12 @@ struct ShellSimulation {
         switch origin {
         case .menuBar(let x, let bar):
             cx.snap(to: x)
-            top.snap(to: bar - 24)
+            top.snap(to: Self.iconY(bar) - 10)
             w.snap(to: 24)
             h.snap(to: 20)
             r.snap(to: 10)
             blob.snap(to: 0.75)
-            alpha = 1
+            alpha = 0.3
             fall = Fall(bottom: bar - 4, velocity: 190)
             set(.dropping)
             blob.spring = Spring(duration: 0.18, bounce: 0)
@@ -198,6 +203,7 @@ struct ShellSimulation {
         case .hidden:
             break
         case .dropping:
+            alpha = min(1, alpha + dt / 0.05)
             stepFall(dt)
         case .open:
             openTime += dt
@@ -221,7 +227,7 @@ struct ShellSimulation {
                     w.spring = Spring(duration: 0.17, bounce: 0)
                     h.spring = Spring(duration: 0.3, bounce: 0)
                     r.spring = Spring(duration: 0.2, bounce: 0)
-                    top.target = bar - 24
+                    top.target = Self.iconY(bar) - 10
                     w.target = 24
                     h.target = 20
                     r.target = 10
@@ -236,7 +242,14 @@ struct ShellSimulation {
             }
         case .absorbing:
             fade = 0
-            if case .menuBar(_, let bar) = origin, top.value < bar - 17 || phaseTime > 0.4 { finishHide() }
+            // 上沿贴到图标后，剩下的一滴边缩边淡，化进图标里，而不是整块消失
+            if case .menuBar(_, let bar) = origin, top.value < Self.iconY(bar) - 3 || phaseTime > 0.4 {
+                w.spring = Spring(duration: 0.12, bounce: 0)
+                h.spring = Spring(duration: 0.14, bounce: 0)
+                blob.target = 0.6
+                alpha -= dt / Self.dissolve
+                if alpha <= 0 { finishHide() }
+            }
         }
     }
 
@@ -256,10 +269,15 @@ struct ShellSimulation {
         if case .menuBar(let x, let bar) = origin {
             if blob.value > 0.06 {
                 let bw = 30 * blob.value, bh = 21 * blob.value
-                s.blob = CGRect(x: x - bw / 2, y: bar - 13 - bh / 2, width: bw, height: bh)
+                s.blob = CGRect(x: x - bw / 2, y: Self.iconY(bar) - bh / 2, width: bw, height: bh)
             }
             s.glyphOpacity = min(1, max(0, (110 - width) / 60))
             s.glyphCenter = CGPoint(x: s.rect.midX, y: s.rect.maxY - min(height / 2, 21))
+            if phase == .absorbing {
+                // 淡掉之前先和菜单栏里的图标对齐，不留重影
+                let k = min(1, (1 - alpha) / 0.45)
+                s.glyphCenter.y += (Self.iconY(bar) - s.glyphCenter.y) * k * k * (3 - 2 * k)
+            }
         }
         return s
     }
