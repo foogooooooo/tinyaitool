@@ -340,6 +340,8 @@ final class HistoryModel {
         select(c.id)
     }
 
+    var hasLegacyFile: Bool { store.hasLegacyFile }
+
     func removeAll() {
         store.deleteAll()
         ImagePreviewFiles.clear()

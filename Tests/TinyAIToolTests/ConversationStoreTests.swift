@@ -432,6 +432,20 @@ import Testing
         #expect(ConversationStore(directory: directory).summaries.map(\.id) == ["legacy-h-2"])
     }
 
+    /// 旧文件里还是对话原文，清空后不能留在电脑里，也不能下次启动又导回来
+    @Test(arguments: [true, false]) func deleteAllRemovesLegacyFile(markerSurvives: Bool) throws {
+        let file = directory.appendingPathComponent("history.json")
+        try Data(#"[{"id":"h-1","createdAt":1760000000,"question":"问","answer":"答","hasImage":false,"modelName":"m"}]"#.utf8).write(to: file)
+        let store = ConversationStore(directory: directory)
+        #expect(store.summaries.count == 1 && store.hasLegacyFile)
+        store.flush()
+        if !markerSurvives { try FileManager.default.removeItem(at: directory.appendingPathComponent(".history-imported")) }
+        store.deleteAll()
+        store.flush()
+        #expect(!store.hasLegacyFile && !FileManager.default.fileExists(atPath: file.path))
+        #expect(ConversationStore(directory: directory).summaries.isEmpty)
+    }
+
     @Test(arguments: ["", "{ 坏", "{}", "[]"]) func badLegacyFileDoesNotMatter(content: String) throws {
         try Data(content.utf8).write(to: directory.appendingPathComponent("history.json"))
         let store = ConversationStore(directory: directory)

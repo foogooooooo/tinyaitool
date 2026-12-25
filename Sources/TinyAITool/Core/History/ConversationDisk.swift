@@ -22,6 +22,7 @@ final class ConversationDisk: @unchecked Sendable {
         /// 不在内存里的对话改名 / 钉住，不用把图片读进来
         case patch(id: String, title: String, hasCustomTitle: Bool, isPinned: Bool)
         case delete(id: String, images: Set<String>)
+        /// 旧版的 history.json 也一起删：里面还是那些对话的原文
         case deleteAll
         case writeIndex([IndexEntry])
         case markLegacyImported
@@ -132,6 +133,7 @@ final class ConversationDisk: @unchecked Sendable {
             for directory in [conversations, images] {
                 for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) { try remove(url) }
             }
+            try remove(legacyFile)
 
         case .writeIndex(let entries):
             let items = entries.compactMap { entry in
@@ -271,6 +273,8 @@ final class ConversationDisk: @unchecked Sendable {
     func setAside(id: String) { setAside(file(id)) }
 
     // MARK: - 旧版历史
+
+    var hasLegacyFile: Bool { FileManager.default.fileExists(atPath: legacyFile.path) }
 
     /// 旧版的一问一答。已经导入过、没有旧文件、旧文件读不懂时返回空。
     func loadLegacy() -> [Conversation] {

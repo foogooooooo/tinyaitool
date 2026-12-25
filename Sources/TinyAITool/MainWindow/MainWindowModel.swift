@@ -449,7 +449,8 @@ final class MainWindowModel {
         let n = history.total
         guard n > 0 else { return }
         confirm = ConfirmRequest(
-            title: "清空全部 \(n) 段对话？", message: "钉住的也会一起删掉，不能恢复。",
+            title: "清空全部 \(n) 段对话？",
+            message: history.hasLegacyFile ? "钉住的和旧版留下的历史文件也会一起删掉，不能恢复。" : "钉住的也会一起删掉，不能恢复。",
             confirmTitle: "清空", anchor: anchor
         ) { [weak self] in
             self?.history.removeAll()

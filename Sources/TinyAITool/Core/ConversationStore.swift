@@ -168,6 +168,9 @@ final class ConversationStore {
         writeIndexLater()
     }
 
+    /// 旧版的历史文件还在。清空时会一起删，删之前要告诉用户
+    var hasLegacyFile: Bool { disk.hasLegacyFile }
+
     func deleteAll() {
         for id in Array(entries.keys) { noteDeleted(id) }
         entries = [:]

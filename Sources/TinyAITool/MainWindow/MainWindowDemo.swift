@@ -111,6 +111,9 @@ func registerMainWindowScenes() {
     page("mw-history", .history)
     page("mw-history-search", .history) { m in m.history.query = "Swift" }
     page("mw-history-none", .history) { m in MainWindowDemo.steps([(0.3, { m.history.fakeNoResults("量子纠缠") })]) }
+    page("mw-history-clear", .history) { m in
+        MainWindowDemo.steps([(0.5, { m.askRemoveAllConversations(anchor: CGRect(x: 850, y: 12, width: 28, height: 28)) })])
+    }
     page("mw-history-empty", .history) { m in m.history.removeAll() }
 
     page("mw-appearance", .appearance)
