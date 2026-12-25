@@ -16,7 +16,7 @@ struct GlassIconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: symbolSize, weight: .medium))
                 .contentTransition(.symbolEffect(.replace.downUp))
-                .foregroundStyle(isOn ? Theme.accent : Theme.textSecondary)
+                .foregroundStyle(isOn ? Theme.onText : Theme.textSecondary)
                 .frame(width: size, height: size)
         }
         .buttonStyle(ThinGlassButtonStyle(isOn: isOn, shape: .circle))
@@ -42,7 +42,7 @@ struct GlassPillButton: View {
                     Text(shortcut).font(Theme.shortcut).foregroundStyle(Theme.textMuted)
                 }
             }
-            .foregroundStyle(isOn ? Theme.accent : Theme.text)
+            .foregroundStyle(isOn ? Theme.onText : Theme.text)
             .padding(.horizontal, 11)
             .frame(height: 27)
         }
@@ -104,7 +104,7 @@ struct ThinGlassButtonStyle: ButtonStyle {
                 .background {
                     ZStack {
                         if restingFill { shape.fill(Theme.slot) }
-                        shape.fill(Theme.thinGlass)
+                        shape.fill(isOn ? Theme.onFill : Theme.thinGlass)
                             .overlay(shape.stroke(Theme.highlight, lineWidth: 0.5))
                             .shadow(color: Theme.shadow.opacity(0.35), radius: 3, x: 0.5, y: 1.5)
                             .opacity(lit ? 1 : 0)

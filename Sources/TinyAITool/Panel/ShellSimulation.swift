@@ -7,7 +7,7 @@ import SwiftUI
 /// 换目标不丢速度 —— 动画途中再点一次，就从当前形状直接反向。
 struct ShellSimulation {
     enum Origin: Equatable {
-        /// 从顶栏图标掉下来。`iconCenterX` 图标中心；`barBottom` 菜单栏下沿
+        /// 从图标正下方、菜单栏的下沿渗出来。`iconCenterX` 图标中心；`barBottom` 菜单栏下沿
         case menuBar(iconCenterX: CGFloat, barBottom: CGFloat)
         /// 从某一点绽开
         case point(CGPoint)
@@ -20,7 +20,7 @@ struct ShellSimulation {
         case open
         /// 收成一滴
         case gathering
-        /// 被吸回图标
+        /// 被吸回菜单栏下沿
         case absorbing
     }
 
@@ -33,18 +33,16 @@ struct ShellSimulation {
         var rect: CGRect { CGRect(x: centerX - width / 2, y: top, width: width, height: height) }
     }
 
-    /// 图标在菜单栏正中。有刘海的屏幕菜单栏更高，不能写死离下沿多远
-    private static func iconY(_ bar: CGFloat) -> CGFloat { bar / 2 }
-
     /// 一帧要画的东西
     struct Snapshot: Equatable {
         var rect: CGRect = .zero
         var radius: CGFloat = 0
-        /// 留在菜单栏里的那一滴；靠近外壳时系统玻璃会自己拉出液桥
-        var blob: CGRect?
-        /// 水滴里的图标，撑开后化掉
-        var glyphOpacity: Double = 0
-        var glyphCenter: CGPoint = .zero
+        /// 挂在菜单栏下沿的那一点水；靠近外壳时系统玻璃会自己拉出液桥
+        var lip: CGRect?
+        /// 菜单栏下沿。这条线以上什么都不画，图标始终露着；nil = 不是从菜单栏出来的
+        var barBottom: CGFloat?
+        /// 摊开了多少：0 = 还是一滴全透的水，1 = 面板
+        var spread: Double = 1
         /// 内容出场时钟（秒），各块按自己的次序取进度
         var revealClock: Double = 0
         /// 收起时内容整体淡掉，1 = 完全可见
@@ -67,8 +65,6 @@ struct ShellSimulation {
     /// 从撑开到落稳
     static let landing = 0.5
     static let revealDuration = 0.24
-    /// 收到最后，水滴化进图标用的时间
-    static let dissolve = 0.09
     static let revealMax = revealDuration + Motion.contentStagger * 5
 
     private(set) var phase: Phase = .hidden
@@ -77,7 +73,7 @@ struct ShellSimulation {
     var reduced = false
 
     private var cx = SpringValue(0), top = SpringValue(0), w = SpringValue(0), h = SpringValue(0), r = SpringValue(0)
-    private var blob = SpringValue(0)
+    private var lip = SpringValue(0)
     private var alpha = 0.0
     private var clock = 0.0
     private var fade = 1.0
@@ -96,7 +92,7 @@ struct ShellSimulation {
         switch phase {
         case .hidden: true
         case .open:
-            [cx, top, w, h, r, blob].allSatisfy(\.isSettled) && clock >= Self.revealMax && alpha >= 1 && fade >= 1
+            [cx, top, w, h, r, lip].allSatisfy(\.isSettled) && clock >= Self.revealMax && alpha >= 1 && fade >= 1
         default: false
         }
     }
@@ -115,30 +111,31 @@ struct ShellSimulation {
         if reduced {
             snapToRest()
             alpha = 0
-            blob.snap(to: 0)
+            lip.snap(to: 0)
             set(.open)
             return
         }
         switch origin {
         case .menuBar(let x, let bar):
             cx.snap(to: x)
-            top.snap(to: Self.iconY(bar) - 10)
-            w.snap(to: 24)
-            h.snap(to: 20)
+            // 上半截藏在菜单栏后面，一开始只看得到下沿鼓起来一点
+            top.snap(to: bar - Self.hidden)
+            w.snap(to: 26)
+            h.snap(to: Self.hidden)
             r.snap(to: 10)
-            blob.snap(to: 0.75)
-            alpha = 0.3
-            fall = Fall(bottom: bar - 4, velocity: 190)
+            lip.snap(to: 0)
+            alpha = 1
+            fall = Fall(bottom: bar, velocity: 190)
             set(.dropping)
-            blob.spring = Spring(duration: 0.18, bounce: 0)
-            blob.target = 1.05
+            lip.spring = Spring(duration: 0.16, bounce: 0)
+            lip.target = 1
         case .point(let p):
             cx.snap(to: p.x)
             top.snap(to: p.y)
             w.snap(to: 34)
             h.snap(to: 34)
             r.snap(to: 17)
-            blob.snap(to: 0)
+            lip.snap(to: 0)
             alpha = 0
             enterOpen()
         }
@@ -194,16 +191,15 @@ struct ShellSimulation {
         guard phase != .hidden else { return }
         phaseTime += dt
         if phase == .dropping {
-            blob.step(dt)
+            lip.step(dt)
         } else {
-            for k in [\Self.cx, \Self.top, \Self.w, \Self.h, \Self.r, \Self.blob] { self[keyPath: k].step(dt) }
+            for k in [\Self.cx, \Self.top, \Self.w, \Self.h, \Self.r, \Self.lip] { self[keyPath: k].step(dt) }
         }
 
         switch phase {
         case .hidden:
             break
         case .dropping:
-            alpha = min(1, alpha + dt / 0.05)
             stepFall(dt)
         case .open:
             openTime += dt
@@ -227,12 +223,12 @@ struct ShellSimulation {
                     w.spring = Spring(duration: 0.17, bounce: 0)
                     h.spring = Spring(duration: 0.3, bounce: 0)
                     r.spring = Spring(duration: 0.2, bounce: 0)
-                    top.target = Self.iconY(bar) - 10
-                    w.target = 24
-                    h.target = 20
+                    top.target = bar - Self.hidden - 8
+                    w.target = 26
+                    h.target = Self.hidden
                     r.target = 10
-                    blob.spring = Spring(duration: 0.12, bounce: 0)
-                    blob.target = 1
+                    lip.spring = Spring(duration: 0.14, bounce: 0)
+                    lip.target = 1
                     set(.absorbing)
                 }
             case .point:
@@ -242,14 +238,14 @@ struct ShellSimulation {
             }
         case .absorbing:
             fade = 0
-            // 上沿贴到图标后，剩下的一滴边缩边淡，化进图标里，而不是整块消失
-            if case .menuBar(_, let bar) = origin, top.value < Self.iconY(bar) - 3 || phaseTime > 0.4 {
-                w.spring = Spring(duration: 0.12, bounce: 0)
-                h.spring = Spring(duration: 0.14, bounce: 0)
-                blob.target = 0.6
-                alpha -= dt / Self.dissolve
-                if alpha <= 0 { finishHide() }
+            // 水滴整个缩到菜单栏后面，下沿鼓着的那点水再抚平，而不是整块消失
+            guard case .menuBar(_, let bar) = origin else { return finishHide() }
+            let below = top.value + h.value - bar
+            if below < 14 {
+                lip.spring = Spring(duration: 0.12, bounce: 0)
+                lip.target = 0
             }
+            if (below <= 0 && lip.value < 0.12) || phaseTime > 0.5 { finishHide() }
         }
     }
 
@@ -258,6 +254,7 @@ struct ShellSimulation {
         let width = max(2, w.value), height = max(2, h.value)
         s.rect = CGRect(x: cx.value - width / 2, y: top.value, width: width, height: height)
         s.radius = min(r.value, min(width, height) / 2)
+        s.spread = reduced ? 1 : min(1, max(0, (width - 50) / 110))
         s.alpha = alpha
         s.revealClock = clock
         s.contentFade = fade
@@ -267,16 +264,11 @@ struct ShellSimulation {
             : rest.rect
         s.isMoving = !settled
         if case .menuBar(let x, let bar) = origin {
-            if blob.value > 0.06 {
-                let bw = 30 * blob.value, bh = 21 * blob.value
-                s.blob = CGRect(x: x - bw / 2, y: Self.iconY(bar) - bh / 2, width: bw, height: bh)
-            }
-            s.glyphOpacity = min(1, max(0, (110 - width) / 60))
-            s.glyphCenter = CGPoint(x: s.rect.midX, y: s.rect.maxY - min(height / 2, 21))
-            if phase == .absorbing {
-                // 淡掉之前先和菜单栏里的图标对齐，不留重影
-                let k = min(1, (1 - alpha) / 0.45)
-                s.glyphCenter.y += (Self.iconY(bar) - s.glyphCenter.y) * k * k * (3 - 2 * k)
+            s.barBottom = bar
+            if lip.value > 0.06 {
+                // 只露出下沿一点点，大半藏在菜单栏后面
+                let lw = 46 * lip.value
+                s.lip = CGRect(x: x - lw / 2, y: bar - 16 + 5 * lip.value - 0.5, width: lw, height: 16)
             }
         }
         return s
@@ -293,8 +285,10 @@ struct ShellSimulation {
     }
 
     private static let gravity = 3500.0
+    /// 水滴藏在菜单栏后面的那一截
+    private static let hidden = 20.0
     /// 液桥拉到这么长就断
-    private static let neck = 62.0
+    private static let neck = 60.0
     /// 落地时水滴下沿离菜单栏的距离
     private static let landingDepth = 96.0
 
@@ -305,8 +299,8 @@ struct ShellSimulation {
         fall.bottom += fall.velocity * dt
         if fall.release == nil, fall.bottom - top.value > Self.neck {
             fall.release = fall.velocity * 0.55
-            blob.spring = Spring(duration: 0.22, bounce: 0)
-            blob.target = 0
+            lip.spring = Spring(duration: 0.22, bounce: 0)
+            lip.target = 0
         }
         if let v = fall.release {
             // 断开的一端被弹力拽下来，比下沿快，水滴重新变圆
@@ -341,7 +335,7 @@ struct ShellSimulation {
         w.spring = Spring(duration: 0.4, bounce: Self.bounce(distance: Double(rest.width), limit: 13, cap: 0.3))
         h.spring = Spring(duration: 0.5, bounce: Self.bounce(distance: Double(rest.height), limit: 12, cap: 0.34))
         r.spring = Spring(duration: 0.4, bounce: 0)
-        blob.spring = Spring(duration: 0.2, bounce: 0)
+        lip.spring = Spring(duration: 0.2, bounce: 0)
         if impact {
             // 砸在「地上」：纵向压扁，横向溅开
             top.velocity = 0
@@ -353,7 +347,7 @@ struct ShellSimulation {
         w.target = rest.width
         h.target = rest.height
         r.target = Self.restRadius
-        blob.target = 0
+        lip.target = 0
         openTime = 0
         set(.open)
     }
@@ -370,7 +364,7 @@ struct ShellSimulation {
     private mutating func finishHide() {
         clock = 0
         fade = 1
-        blob.snap(to: 0)
+        lip.snap(to: 0)
         set(.hidden)
     }
 

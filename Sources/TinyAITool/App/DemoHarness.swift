@@ -98,7 +98,14 @@ enum DemoHarness {
 struct DemoBackdrop: View {
     static let isDark = ProcessInfo.processInfo.environment["TINYAI_DEMO_BACKDROP"] == "dark"
 
-    var body: some View {
+    static let isPeach = ProcessInfo.processInfo.environment["TINYAI_DEMO_BACKDROP"] == "peach"
+
+    /// 纯白：白字最难看清的情况
+    static let isWhite = ProcessInfo.processInfo.environment["TINYAI_DEMO_BACKDROP"] == "white"
+
+    var body: some View { if Self.isWhite { Color.white } else if Self.isPeach { PeachDesktop() } else { plain } }
+
+    private var plain: some View {
         GeometryReader { g in
             ZStack {
                 LinearGradient(colors: Self.isDark ? [Color(nsColor: .init(hex: 0x1B1E24)), Color(nsColor: .init(hex: 0x0D1522))]
@@ -115,6 +122,28 @@ struct DemoBackdrop: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+        }
+    }
+}
+
+/// 桃色桌面 + 一个开着的浏览器：和真实使用时一样，菜单栏是有颜色的
+private struct PeachDesktop: View {
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color(nsColor: .init(hex: 0xFFAC93))
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Capsule().fill(Color(nsColor: .init(hex: 0x3E8E41))).frame(width: 120, height: 20)
+                    Text("Opus 5.6 到底怎么样").font(.system(size: 13)); Spacer(); Text("新标签页").font(.system(size: 13))
+                }.padding(.horizontal, 14).frame(height: 40).background(Color(nsColor: .init(hex: 0xDDE1E6)))
+                HStack { Text("example.com/user/tutorials/getting-started").font(.system(size: 14)).foregroundStyle(.gray); Spacer() }
+                    .padding(.horizontal, 16).frame(height: 80).background(.white)
+                Color(nsColor: .init(hex: 0x15161F)).frame(height: 14)
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("键盘与快捷键").font(.system(size: 26, weight: .bold))
+                    ForEach(0..<14, id: \.self) { _ in Text("The quick brown fox jumps over the lazy dog 这是网页正文，用来看玻璃后面的字会不会干扰阅读。").font(.system(size: 14)) }
+                }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color(nsColor: .init(hex: 0xE9DEC9)))
+            }.foregroundStyle(.black.opacity(0.85)).padding(.top, 33)
         }
     }
 }

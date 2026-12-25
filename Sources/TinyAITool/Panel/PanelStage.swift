@@ -8,8 +8,11 @@ struct PanelStage: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
-            ShellShadow(motion: panel.motion)
-            ShellGlass(motion: panel.motion)
+            ZStack(alignment: .topLeading) {
+                ShellShadow(motion: panel.motion)
+                ShellGlass(motion: panel.motion)
+            }
+            .modifier(BelowMenuBar(motion: panel.motion))
             ShellContent(motion: panel.motion) { PanelContent() }
             PopoverLayer()
             FlightLayer()
@@ -24,7 +27,16 @@ struct PanelStage: View {
 
 // MARK: - 外壳
 
-/// 玻璃外壳 + 留在菜单栏里的那一滴。两块靠近时系统玻璃自己拉出液桥。
+/// 水是从菜单栏下沿渗出来的：菜单栏以内一点都不画，图标始终原样露着
+private struct BelowMenuBar: ViewModifier {
+    let motion: PanelMotion
+
+    func body(content: Content) -> some View {
+        content.mask { Rectangle().padding(.top, motion.shell.barBottom ?? 0) }
+    }
+}
+
+/// 玻璃外壳 + 挂在菜单栏下沿的那一点水。两块靠近时系统玻璃自己拉出液桥。
 private struct ShellGlass: View {
     let motion: PanelMotion
 
@@ -39,32 +51,29 @@ private struct ShellGlass: View {
         } else {
             GlassEffectContainer(spacing: 22) {
                 ZStack(alignment: .topLeading) {
-                    if let blob = s.blob {
+                    if let lip = s.lip {
                         Color.clear
-                            .frame(width: blob.width, height: blob.height)
-                            .glassEffect(.regular.tint(Theme.panelTint), in: .capsule)
-                            .offset(x: blob.minX, y: blob.minY)
+                            .frame(width: lip.width, height: lip.height)
+                            .glassEffect(.clear, in: .capsule)
+                            .offset(x: lip.minX, y: lip.minY)
                     }
                     Color.clear
                         .frame(width: s.rect.width, height: s.rect.height)
-                        .glassEffect(.regular.tint(Theme.panelTint), in: .rect(cornerRadius: s.radius, style: .continuous))
+                        .glassEffect(.clear, in: .rect(cornerRadius: s.radius, style: .continuous))
                         .offset(x: s.rect.minX, y: s.rect.minY)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .opacity(s.alpha)
-            // 水滴时是纯玻璃，撑开的过程中薄纱才浮出来；往里收一点，留出玻璃自己的亮边
+            // 水滴时全透，透着身后的颜色，液桥的弧线里也不会露出一块灰；撑开的过程中灰才浮出来。往里收一点，留出玻璃自己的亮边
             RoundedRectangle(cornerRadius: max(0, s.radius - 1), style: .continuous)
-                .fill(Theme.panelVeil)
+                .fill(Theme.shellVeil)
                 .placed(s.rect.insetBy(dx: 1, dy: 1))
-                .opacity(s.alpha * (1 - s.glyphOpacity))
-        }
-        if s.glyphOpacity > 0.01 {
-            Image(systemName: StatusItemController.symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Theme.accent)
-                .opacity(s.glyphOpacity * s.alpha)
-                .position(s.glyphCenter)
+                .opacity(s.alpha * s.spread)
+            RoundedRectangle(cornerRadius: s.radius, style: .continuous)
+                .strokeBorder(Theme.shellRim, lineWidth: 1)
+                .placed(s.rect)
+                .opacity(s.alpha * s.spread)
         }
     }
 }

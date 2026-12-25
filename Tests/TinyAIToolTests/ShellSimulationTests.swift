@@ -28,7 +28,7 @@ private let rest = ShellSimulation.Rest(centerX: 575, top: 42, width: 460, heigh
         #expect(t < 1.4)
         let s = sim.snapshot
         #expect(abs(s.rect.minX - rest.rect.minX) < 0.1 && abs(s.rect.maxY - rest.rect.maxY) < 0.1)
-        #expect(s.blob == nil)
+        #expect(s.lip == nil && s.spread == 1)
         #expect(s.reveal(3) == 1)
     }
 
@@ -44,8 +44,20 @@ private let rest = ShellSimulation.Rest(centerX: 575, top: 42, width: 460, heigh
         #expect(tallest > 180 && tallest <= 180 * 1.08)
     }
 
-    /// 收进图标的最后一段是化掉的：消失前已经很小、很淡，图标和菜单栏里的对齐
-    @Test func closingDissolvesIntoTheIcon() {
+    /// 一开始就能看到东西冒出来，但从头到尾不盖住菜单栏
+    @Test func seepsOutUnderTheMenuBar() {
+        var sim = ShellSimulation()
+        sim.open(from: icon, to: rest)
+        var seen: Double?
+        run(&sim) { s, t in
+            #expect(s.barBottom == bar)
+            if seen == nil, s.rect.maxY > bar + 4 { seen = t }
+        }
+        #expect((seen ?? 1) < 0.03)
+    }
+
+    /// 收起的最后一段缩到菜单栏后面：消失前下沿已经抚平，不是整块不见
+    @Test func closingSlipsBehindTheMenuBar() {
         var sim = ShellSimulation()
         sim.open(from: icon, to: rest)
         run(&sim)
@@ -58,9 +70,8 @@ private let rest = ShellSimulation.Rest(centerX: 575, top: 42, width: 460, heigh
             t += 1 / 240
         }
         #expect(!sim.isVisible && t < 0.7)
-        #expect(last.alpha < 0.08)
-        #expect(last.rect.height < 30)
-        #expect(abs(last.glyphCenter.y - bar / 2) < 0.5)
+        #expect(last.rect.maxY < bar + 1.5)
+        #expect((last.lip?.maxY ?? 0) < bar + 1)
     }
 
     @Test func widthArrivesBeforeHeight() {
@@ -94,14 +105,14 @@ private let rest = ShellSimulation.Rest(centerX: 575, top: 42, width: 460, heigh
         #expect(sim.phase == .open && abs(last.rect.width - 460) < 0.5)
     }
 
-    @Test func closeIsAbsorbedByIcon() {
+    @Test func closeIsAbsorbedByMenuBar() {
         var sim = ShellSimulation()
         sim.open(from: icon, to: rest)
         run(&sim)
         sim.close()
-        var sawBlob = false
-        let t = run(&sim) { s, _ in if s.blob != nil { sawBlob = true } }
-        #expect(sim.phase == .hidden && sawBlob)
+        var sawLip = false
+        let t = run(&sim) { s, _ in if s.lip != nil { sawLip = true } }
+        #expect(sim.phase == .hidden && sawLip)
         #expect(t < 0.6)
     }
 

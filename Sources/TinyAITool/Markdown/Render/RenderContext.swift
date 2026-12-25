@@ -3,15 +3,15 @@ import SwiftUI
 
 /// 代码配色。浅色、深色各一套，和代码块底色的对比度都在 4.5:1 以上（见测试）。
 enum CodePalette {
-    static let keyword = Theme.dynamic(light: 0x9A2A96, dark: 0xEDA0E8)
-    static let type = Theme.dynamic(light: 0x0A6A7A, dark: 0x82DDEA)
-    static let string = Theme.dynamic(light: 0x24713A, dark: 0x95DDA2)
-    static let comment = Theme.dynamic(light: 0x636A73, dark: 0x9DA9BC)
-    static let number = Theme.dynamic(light: 0x94520A, dark: 0xF3C07C)
-    static let function = Theme.dynamic(light: 0x2458C4, dark: 0x93BEFF)
-    static let attribute = Theme.dynamic(light: 0x7443BE, dark: 0xCBB0FF)
-    static let property = Theme.dynamic(light: 0x1D5C97, dark: 0xA6CFFA)
-    static let tag = Theme.dynamic(light: 0xB02A2A, dark: 0xFFA49E)
+    static let keyword = Theme.dynamic(light: 0x9A2A96, dark: 0xEDA0E8, glass: 0xF7BDF3)
+    static let type = Theme.dynamic(light: 0x0A6A7A, dark: 0x82DDEA, glass: 0xA6EAF3)
+    static let string = Theme.dynamic(light: 0x24713A, dark: 0x95DDA2, glass: 0xB4ECBE)
+    static let comment = Theme.dynamic(light: 0x636A73, dark: 0x9DA9BC, glass: 0xC6CDD8)
+    static let number = Theme.dynamic(light: 0x94520A, dark: 0xF3C07C, glass: 0xF8D29E)
+    static let function = Theme.dynamic(light: 0x2458C4, dark: 0x93BEFF, glass: 0xB8D6FF)
+    static let attribute = Theme.dynamic(light: 0x7443BE, dark: 0xCBB0FF, glass: 0xDDCBFF)
+    static let property = Theme.dynamic(light: 0x1D5C97, dark: 0xA6CFFA, glass: 0xBFDDFB)
+    static let tag = Theme.dynamic(light: 0xB02A2A, dark: 0xFFA49E, glass: 0xFFC4C0)
 
     static func color(_ role: ColorRole) -> Color {
         switch role {

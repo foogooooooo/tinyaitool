@@ -61,13 +61,13 @@ private struct ModelCapsule: View {
             HStack(spacing: 5) {
                 Text(panel.session.profile?.model.shortModelName ?? "选一个模型")
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(isOpen ? Theme.onText : Theme.text)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .contentTransition(.opacity)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Theme.textMuted)
+                    .foregroundStyle(isOpen ? Theme.onText : Theme.textMuted)
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
             }
             .padding(.horizontal, 10)
@@ -120,7 +120,7 @@ private struct CommandChip: View {
         Button { panel.choose(command) } label: {
             Text(command.label)
                 .font(Theme.label)
-                .foregroundStyle(panel.session.armedCommand?.id == command.id ? Theme.accent : Theme.text)
+                .foregroundStyle(panel.session.armedCommand?.id == command.id ? Theme.onText : Theme.text)
                 .padding(.horizontal, 11)
                 .frame(height: 27)
         }

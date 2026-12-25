@@ -248,10 +248,7 @@ final class PanelController {
         ui.width = config.config.panelWidth
         wire()
         observeLayout()
-        applyTheme()
-        config.observe { [weak self] old, new in
-            if old.theme != new.theme { self?.applyTheme() }
-        }
+        window.appearance = Theme.glassAppearance
     }
 
     // MARK: - 开合
@@ -441,11 +438,6 @@ final class PanelController {
     }
 
     // MARK: - 接线
-
-    private func applyTheme() {
-        guard !isDemo else { return }
-        window.appearance = (AppTheme(rawValue: context.config.config.theme) ?? .system).appearance
-    }
 
     private func wire() {
         ui.onPopoverClosed = { [weak self] in self?.focusInput() }

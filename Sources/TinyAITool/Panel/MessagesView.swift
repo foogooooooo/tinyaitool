@@ -334,7 +334,7 @@ private struct AnswerBlock: View {
                         Text("\(message.sources.count) 个来源").font(Theme.caption)
                         Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(showsSources ? 180 : 0))
                     }
-                    .foregroundStyle(Theme.textSecondary)
+                    .foregroundStyle(showsSources ? Theme.onText : Theme.textSecondary)
                     .padding(.horizontal, 8)
                     .frame(height: 25)
                 }
@@ -342,10 +342,10 @@ private struct AnswerBlock: View {
             }
             Spacer(minLength: 8)
             if message.status == .stopped {
-                Text("已停止").font(Theme.caption).foregroundStyle(Theme.textMuted).padding(.trailing, 4)
+                Text("已停止").font(Theme.caption).foregroundStyle(Theme.textSecondary).padding(.trailing, 4)
             }
             if let model = message.modelName {
-                Text(model.shortModelName).font(.system(size: 10.5)).foregroundStyle(Theme.textMuted).lineLimit(1).padding(.trailing, 4)
+                Text(model.shortModelName).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.textSecondary).lineLimit(1).padding(.trailing, 4)
             }
         }
         .padding(.leading, 3)
