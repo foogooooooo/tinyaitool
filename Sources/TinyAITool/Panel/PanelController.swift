@@ -232,6 +232,7 @@ final class PanelController {
     private let isDemo: Bool
 
     private(set) var isVisible = false
+    private var outsideClose = OutsideClose()
 
     init(session: ChatSession, store: ConversationStore, config: ConfigStore, geometry: StageGeometry? = nil) {
         isDemo = AppEnvironment.isDemo
@@ -258,6 +259,12 @@ final class PanelController {
     /// 开着就收，收到一半就原地反向打开
     func toggle(_ placement: Placement = .icon) {
         if isVisible { close() } else { show(placement) }
+    }
+
+    /// 点顶栏图标。同一次点击可能已经被「点了别处」收起过，那就别再打开
+    func toggleFromIcon() {
+        if outsideClose.consume(at: NSEvent.mouseLocation, time: ProcessInfo.processInfo.systemUptime) { return }
+        toggle(.icon)
     }
 
     /// 快捷键：固定着但键盘在别的 App 里时，先把键盘拿回来，而不是收起
@@ -501,16 +508,17 @@ final class PanelController {
     private func clickedOutside() {
         guard !ui.isPinned, !isPickingFiles, isVisible else { return }
         close()
+        outsideClose.note(at: NSEvent.mouseLocation, time: ProcessInfo.processInfo.systemUptime)
     }
 
     private func installOutsideMonitors() {
         guard outsideMonitors.isEmpty else { return }
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        // 别的 App
+        // 别的 App。顶栏图标的窗口由系统进程托管，点它也会走到这里，见 `OutsideClose`
         let global = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
             MainActor.assumeIsolated { self?.clickedOutside() }
         }
-        // 自己的主界面、设置窗（顶栏图标除外，它自己负责开合）
+        // 自己的主界面、设置窗
         let local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
             MainActor.assumeIsolated {
                 if let self, let w = event.window, w !== self.window, w.styleMask.contains(.titled) { self.clickedOutside() }
@@ -592,6 +600,22 @@ final class PanelController {
             // 选图时浮窗可能已经用快捷键收起了：选了图就重新打开，没选就不碰键盘
             if self.isVisible { self.takeKeyboard() } else if !images.isEmpty { self.show(.icon) }
         }
+    }
+}
+
+/// 记住「点了别处」刚在哪里收起过浮窗。
+/// 点顶栏图标时，全局监听和图标自己的动作都会收到这一下，先后不定；
+/// 监听先到的话，浮窗已经收了，图标再「切换」一次又会打开，看起来就是收不回去。
+struct OutsideClose {
+    private var last: (point: CGPoint, time: TimeInterval)?
+
+    mutating func note(at point: CGPoint, time: TimeInterval) { last = (point, time) }
+
+    /// 是不是同一次点击。只认一回，紧接着的第二次点击照常打开
+    mutating func consume(at point: CGPoint, time: TimeInterval) -> Bool {
+        defer { last = nil }
+        guard let last else { return false }
+        return time - last.time < 0.4 && hypot(point.x - last.point.x, point.y - last.point.y) < 4
     }
 }
 

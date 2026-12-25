@@ -74,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func wireStatusItem() {
-        statusItem.onClick = { [weak self] in self?.panel.toggle(.icon) }
+        statusItem.onClick = { [weak self] in self?.panel.toggleFromIcon() }
         statusItem.makeMenu = { [weak self] in self?.buildStatusMenu() ?? NSMenu() }
         observeActivity()
     }
